@@ -1,350 +1,27 @@
 /**
- * 羽田(HND)・成田(NRT)発 国内・国際主要24路線
- * 過去1年間（2026年1月〜2026年12月）航空券価格データセット & 航空会社予約メタデータ
+ * 羽田(HND)・成田(NRT)発 国内37路線・国際95路線（計132路線）
+ * 過去1年間（2026年1月〜2026年12月）航空券価格データセット
  *
  * ※ 価格は大人1名・片道・空港施設使用料/諸税込み（LCCは手荷物なし基本運賃）の目安です。
- * ※ 将来的な外部API連携やユーザーの手元データ読込に対応するため、
- *    各路線は `records`（日別観測レコード配列）として統一フォーマットに展開されます。
  */
 (function (global) {
   'use strict';
 
-  // 航空会社マスタ（予約URL・種別・予約のコツ・チェックイン締切・手荷物目安）
-  const AIRLINES = {
-    'ANA': {
-      code: 'NH',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.ana.co.jp/',
-      bookingTips: [
-        '毎月29日「ANAにキュン！」や不定期の「国内線タイムセール（片道7,000円〜）」が最安値の狙い目です。',
-        '通常予約は75日前までの「ANA SUPER VALUE 75」が相場より大幅に安くなります。',
-        '国内線は20kgまで、国際線はエコノミー23kg×2個まで受託手荷物が基本運賃に含まれます。'
-      ],
-      baggageNote: '受託手荷物込み（国内20kg / 国際23kg×2）・座席指定無料',
-      paymentFee: '無料（クレジットカード等）',
-      checkinDeadline: { domestic: 20, international: 60 }
-    },
-    'JAL': {
-      code: 'JL',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.jal.co.jp/',
-      bookingTips: [
-        '「JAL国内線タイムセール（片道6,600円〜）」が不定期（約1〜2ヶ月毎）に2日間限定で開催されます。',
-        '通常時は28日前までの「スペシャルセイバー」または「往復セイバー」を早期予約するのが鉄則です。',
-        '羽田第1ターミナル利用のため、京急線・東京モノレールからのアクセスが非常にスムーズです。'
-      ],
-      baggageNote: '受託手荷物込み（国内20kg / 国際23kg×2）・座席指定無料',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 20, international: 60 }
-    },
-    'スカイマーク': {
-      code: 'BC',
-      type: 'MCC',
-      label: '中堅航空会社（MCC）',
-      url: 'https://www.skymark.co.jp/',
-      bookingTips: [
-        '搭乗3日前まで買える割引運賃「いま得」や45日前までの「たす得」が狙い目です。',
-        '羽田発着ながらLCCに近い価格帯で、受託手荷物20kgと座席指定が無料のため総費用で逆転しやすいです。',
-        '公式サイトからの直接予約が最安（旅行代理店経由だと取扱手数料がかかる場合あり）。'
-      ],
-      baggageNote: '受託手荷物20kg無料・事前座席指定無料',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 20, international: 60 }
-    },
-    'AIRDO': {
-      code: 'HD',
-      type: 'MCC',
-      label: '中堅航空会社（MCC）',
-      url: 'https://www.airdo.jp/',
-      bookingTips: [
-        '不定期開催の「DOセール（片道6,000〜7,000円台）」や75日前予約の「AIRDOスペシャル75」が最安です。',
-        '羽田第2ターミナル発着（ANAと共同運航）。ANAサイトよりAIRDO公式サイトの方が安い傾向があります。',
-        '北海道路線に強く、無料ドリンクサービスと20kg手荷物込みでコスパ抜群です。'
-      ],
-      baggageNote: '受託手荷物20kg無料・座席指定無料',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 20, international: 60 }
-    },
-    'ソラシドエア': {
-      code: '6J',
-      type: 'MCC',
-      label: '中堅航空会社（MCC）',
-      url: 'https://www.solaseedair.jp/',
-      bookingTips: [
-        '「ソラシドスペシャル（タイムセール）」では羽田〜沖縄・九州線が片道7,000〜9,000円台で出ます。',
-        '通常時は「バーゲン75 / 60」を公式サイトで早期購入するのが最もお得です。',
-        '羽田第2ターミナル発着で手荷物20kg無料のため、成田LCCより総費用が安くなることが多いです。'
-      ],
-      baggageNote: '受託手荷物20kg無料・座席指定無料',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 20, international: 60 }
-    },
-    'スターフライヤー': {
-      code: '7G',
-      type: 'MCC',
-      label: '中堅航空会社（MCC）',
-      url: 'https://www.starflyer.jp/',
-      bookingTips: [
-        '75日前・55日前予約の「そら旅75 / 55」や不定期タイムセールが狙い目です。',
-        '全席レザーシート・USB電源付きで快適性が高く、羽田第1ターミナル利用。',
-        '公式サイトの直接予約が最安で、20kgまでの手荷物預けも無料です。'
-      ],
-      baggageNote: '受託手荷物20kg無料・座席指定無料',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 20, international: 60 }
-    },
-    'Peach': {
-      code: 'MM',
-      type: 'LCC',
-      label: '格安航空会社（LCC）',
-      url: 'https://www.flypeach.com/',
-      bookingTips: [
-        '毎月開催される「国内・国際線セール」を狙うと片道3,000〜4,000円台（諸税別）が出ます。',
-        '最安の「ミニマム」運賃は機内持込手荷物7kgまで。受託手荷物（約2,000〜3,800円）や座席指定は別途有料です。',
-        '成田は第1ターミナル発着（羽田国際線は第3ターミナル）。チェックイン締切が厳格なので余裕を持って到着してください。'
-      ],
-      baggageNote: '機内持込7kgまで無料 / 受託手荷物20kgは別途約2,000〜3,800円',
-      paymentFee: '支払手数料 約640円/人（Web決済）',
-      checkinDeadline: { domestic: 30, international: 50 }
-    },
-    'ジェットスター': {
-      code: 'GK',
-      type: 'LCC',
-      label: '格安航空会社（LCC）',
-      url: 'https://www.jetstar.com/jp/ja/home',
-      bookingTips: [
-        '毎週金曜の「スーパースターセール」や「Club Jetstar」会員向け先行セールで最安値が出ます。',
-        '成田空港は**第3ターミナル**発着。第2ターミナル駅から連絡通路を徒歩約15分（または無料バス）かかるため移動時間に注意。',
-        '機内持込は合計7kgまで厳密に計量されます。荷物が多い場合は予約時に受託枠を追加すると割安です。'
-      ],
-      baggageNote: '機内持込7kgまで無料 / 受託手荷物15〜20kgは別途約2,200〜4,000円',
-      paymentFee: '支払手数料 約650円/人（クレカ等）',
-      checkinDeadline: { domestic: 30, international: 45 }
-    },
-    'スプリング・ジャパン': {
-      code: 'IJ',
-      type: 'LCC',
-      label: '格安航空会社（LCC）',
-      url: 'https://jp.ch.com/',
-      bookingTips: [
-        '毎月7日頃の「737セール」などで成田〜広島・新千歳が破格値で登場します。',
-        '成田空港は**第3ターミナル**発着。出発35分前までに搭乗手続き完了が必要です。',
-        '公式サイト（JALグループ傘下）からの予約が最安。機内持込は7kgまで無料です。'
-      ],
-      baggageNote: '機内持込7kgまで無料 / 受託手荷物は別途約2,000〜3,000円',
-      paymentFee: '支払手数料 約440〜600円/人',
-      checkinDeadline: { domestic: 35, international: 45 }
-    },
-    'ZIPAIR': {
-      code: 'ZG',
-      type: 'LCC',
-      label: '中長距離LCC（JAL系）',
-      url: 'https://www.zipair.net/ja',
-      bookingTips: [
-        '燃油サーチャージが**無料（0円）**のため、バンコク・シンガポール・ホノルル線で圧倒的最安になりやすいです。',
-        '夏/冬ダイヤ発売直後（年2回）と不定期タイムセールが底値。成田第1ターミナル発着でアクセス良好。',
-        '機内Wi-Fiが無料。機内持込7kgまで無料、受託手荷物・機内食・座席指定は必要な分だけパッケージ追加できます。'
-      ],
-      baggageNote: '機内持込7kg無料 / 受託手荷物30kg等は別途オプション（約3,500〜6,000円）',
-      paymentFee: '無料（クレジットカード決済）',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    'チェジュ航空': {
-      code: '7C',
-      type: 'LCC',
-      label: '韓国LCC',
-      url: 'https://www.jejuair.net/ja/main/base/index.do',
-      bookingTips: [
-        '年2回の「JJIMセール」や毎月の「700円セール」等で成田〜仁川が最安クラスになります。',
-        '成田第3ターミナル発着。最安の「FLY」運賃は受託手荷物なし（機内10kgまで無料）。',
-        '公式サイトまたはTrip.com・Skyscannerで価格比較してから予約するのがおすすめです。'
-      ],
-      baggageNote: '機内持込10kg無料 / 受託手荷物15kgは別途約3,500円（FLY BAG以上は込み）',
-      paymentFee: '無料（公式サイト）',
-      checkinDeadline: { domestic: 30, international: 50 }
-    },
-    'ジンエアー': {
-      code: 'LJ',
-      type: 'LCC',
-      label: '韓国LCC（大韓航空系）',
-      url: 'https://www.jinair.com/',
-      bookingTips: [
-        '韓国LCCの中でも珍しく、**基本運賃に受託手荷物15kgが無料**で含まれるため実質コスパが非常に高いです。',
-        '成田第1ターミナル発着で、第3ターミナルより移動が楽です。',
-        '年2回の「ジンマーケット」セールや月次プロモーションが最安の狙い目です。'
-      ],
-      baggageNote: '受託手荷物15kg無料＋機内持込10kg無料（基本運賃込み）',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 50 }
-    },
-    'タイガーエア台湾': {
-      code: 'IT',
-      type: 'LCC',
-      label: '台湾LCC',
-      url: 'https://www.tigerairtw.com/jp/',
-      bookingTips: [
-        '羽田発（早朝05:25発）と成田発の両方を運航。セール時は片道1万円台前半が出ます。',
-        '羽田早朝便は若宮からの始発電車では間に合わないため、前泊または定額タクシー込みの総費用で成田便と比較するのがコツです。',
-        '機内持込10kgまで無料。公式サイトの「tigerlight」が最安運賃です。'
-      ],
-      baggageNote: '機内持込10kg無料 / 受託手荷物20kgは別途約3,800円',
-      paymentFee: '決済手数料 約1,000円前後',
-      checkinDeadline: { domestic: 30, international: 45 }
-    },
-    'スクート': {
-      code: 'TR',
-      type: 'LCC',
-      label: '中長距離LCC（シンガポール航空系）',
-      url: 'https://www.flyscoot.com/jp',
-      bookingTips: [
-        '成田〜台北〜シンガポール便を大型機（B787）で運航。火曜セール等で大幅割引が出ます。',
-        '機内持込が**10kg**まで無料とLCCの中では余裕があります。成田第1ターミナル発着。',
-        'Google FlightsやSkyscannerで日程ごとの底値を確認し、公式サイトで直接予約するとトラブルが少ないです。'
-      ],
-      baggageNote: '機内持込10kg無料 / 受託手荷物20kgは別途約4,000〜5,500円',
-      paymentFee: '無料（一部決済手段除く）',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    '香港エクスプレス': {
-      code: 'UO',
-      type: 'LCC',
-      label: '香港LCC（キャセイ系）',
-      url: 'https://www.hkexpress.com/ja/',
-      bookingTips: [
-        '羽田第3ターミナルから深夜・早朝便を運航。「ウルトラライト」運賃は身の回り品7kgのみなので荷物量に注意。',
-        '不定期のフラッシュセールで香港行きが諸税込1万円台後半で登場します。',
-        '羽田深夜便（01:55発等）なら前日の終電で羽田へ行けるため、宿泊費・タクシー代ゼロで搭乗可能です！'
-      ],
-      baggageNote: '身の回り品7kgまで（キャリーケース持込・受託は別途有料）',
-      paymentFee: '無料〜約800円',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    'タイ・エアアジアX': {
-      code: 'XJ',
-      type: 'LCC',
-      label: '中長距離LCC',
-      url: 'https://www.airasia.com/ja/jp',
-      bookingTips: [
-        '年4回程度の「BIGセール」や月次セールで成田〜バンコク（ドンムアン）が2万円前後で狙えます。',
-        'ドンムアン空港着のため、バンコク市内へのアクセス時間・費用もスワンナプームとほぼ同等です。',
-        '成田第2ターミナル発着。公式サイトまたはエアアジアMOVEアプリで予約します。'
-      ],
-      baggageNote: '機内持込7kg無料 / 受託手荷物20kgは別途約5,500円',
-      paymentFee: '決済手数料 約1,000円前後',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    '大韓航空': {
-      code: 'KE',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.koreanair.com/',
-      bookingTips: [
-        '羽田〜金浦（ソウル市内まで地下鉄25分）の好立地路線を運航。機内食・受託23kg込み。',
-        'SkyscannerやTrip.comで片道・往復を比較し、公式サイトの価格差を確認するのがおすすめです。'
-      ],
-      baggageNote: '受託手荷物23kg無料・機内食付き・座席指定無料',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 50 }
-    },
-    'エバー航空': {
-      code: 'BR',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.evaair.com/ja-jp/index.html',
-      bookingTips: [
-        '羽田〜台北松山（台北市内中心部へ地下鉄15分）を運航。LCCより到着後の移動も快適です。',
-        '閑散期（1月・6月・11月）に公式サイトの早期割引運賃が狙い目です。'
-      ],
-      baggageNote: '受託手荷物23kg無料・機内食付き',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    'キャセイパシフィック': {
-      code: 'CX',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.cathaypacific.com/cx/ja_JP.html',
-      bookingTips: [
-        '羽田〜香港線を1日複数便運航。公式サイトの期間限定プロモーションコードが狙い目です。',
-        '荷物・機内食込みの安心感があり、昼間発の便なら若宮から電車で無理なく行けます。'
-      ],
-      baggageNote: '受託手荷物23kg無料・機内食付き',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    'タイ国際航空': {
-      code: 'TG',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.thaiairways.com/ja_JP/index.page',
-      bookingTips: [
-        '羽田〜バンコク（スワンナプーム）の直行便。深夜00:20発便は終電で羽田へ行けて現地早朝着のためホテル1泊分浮きます。',
-        '雨季（6月・9月〜10月）の公式サイトプロモーションが最安値の狙い目です。'
-      ],
-      baggageNote: '受託手荷物23kg〜30kg無料・機内食付き',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    'シンガポール航空': {
-      code: 'SQ',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.singaporeair.com/ja_JP/jp/home',
-      bookingTips: [
-        '不定期の「SQワンダーラスト」セールで成田・羽田〜シンガポール線が大幅割引されます。',
-        '受託手荷物25kg・機内食・クリスフライヤー会員無料Wi-Fi付きでサービス品質は世界最高峰です。'
-      ],
-      baggageNote: '受託手荷物25kg無料・機内食付き',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    'ハワイアン航空': {
-      code: 'HA',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.hawaiianairlines.co.jp/',
-      bookingTips: [
-        '羽田・成田発ホノルル直行便。オフシーズン（1月中旬〜2月、5月連休後、11月）の「ハワイセール」が狙い目です。',
-        '受託手荷物23kg×2個込みのため、お土産が多いハワイ旅行ではLCCとの差額が縮まります。'
-      ],
-      baggageNote: '受託手荷物23kg×2無料・機内食付き',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 60 }
-    },
-    'ユナイテッド航空': {
-      code: 'UA',
-      type: 'FSC',
-      label: 'フルサービスキャリア',
-      url: 'https://www.united.com/ja/jp',
-      bookingTips: [
-        '羽田〜ロサンゼルス直行便を運航。公式サイトの「ベーシックエコノミー」が最安値になります。',
-        'Google Flightsで最安日を探し、公式サイトで直接発券すると日程変更やサポートがスムーズです。'
-      ],
-      baggageNote: 'ベーシックエコノミーは座席指定有料・受託1個有料の場合あり（通常エコノミーは23kg×2込み）',
-      paymentFee: '無料',
-      checkinDeadline: { domestic: 30, international: 60 }
-    }
-  };
-
-  // 月別の季節係数（1=1月 .. 12=12月）と時期ラベル
   const MONTH_SEASON = {
-    1:  { dom: 0.84, intl: 0.86, label: '1月中旬・冬閑散期' },
-    2:  { dom: 0.88, intl: 0.84, label: '2月・冬オフシーズン' },
+    1:  { dom: 0.84, intl: 0.85, label: '1月中旬・冬閑散期' },
+    2:  { dom: 0.88, intl: 0.83, label: '2月・冬オフシーズン' },
     3:  { dom: 1.18, intl: 1.16, label: '3月・春休みシーズン' },
     4:  { dom: 0.94, intl: 0.95, label: '4月中旬・GW前平日' },
-    5:  { dom: 0.87, intl: 0.89, label: '5月中旬・GW明け閑散期' },
+    5:  { dom: 0.87, intl: 0.88, label: '5月中旬・GW明け閑散期' },
     6:  { dom: 0.82, intl: 0.83, label: '6月・梅雨オフシーズン' },
     7:  { dom: 1.12, intl: 1.14, label: '7月・夏休み前半' },
     8:  { dom: 1.38, intl: 1.36, label: '8月・お盆/夏休み最盛期' },
     9:  { dom: 0.96, intl: 0.92, label: '9月・夏休み明け平日' },
     10: { dom: 0.95, intl: 0.94, label: '10月・秋行楽期' },
-    11: { dom: 0.90, intl: 0.88, label: '11月・初冬平日' },
+    11: { dom: 0.90, intl: 0.87, label: '11月・初冬平日' },
     12: { dom: 1.24, intl: 1.22, label: '12月・年末繁忙期' }
   };
 
-  // 決定論的な擬似乱数（再読み込みしても数値がブレないようにする）
   function hashSeed(str) {
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) {
@@ -354,609 +31,477 @@
     return (h >>> 0) / 4294967295;
   }
 
-  // 24路線のマスタ定義（実在する代表便と相場、特徴的な最安値セール実績を含む）
+  // コンパクトな路線定義ヘルパー
+  // flights: [[airline, flightNo, depTime, arrTime, terminal, factor, fareName], ...]
+  // sales:   [[date, price, flightIdx, fareType, seasonNote], ...]
+  function r(id, origin, destCode, destCity, destAirport, region, category, durMin, baseMedian, bestSeason, flights, sales) {
+    const fObjs = flights.map(f => ({
+      airline: f[0], flightNo: f[1], depTime: f[2], arrTime: f[3],
+      terminal: f[4], factor: f[5], fareName: f[6]
+    }));
+    const sObjs = sales.map(s => {
+      const f = fObjs[s[2]] || fObjs[0];
+      return {
+        date: s[0], price: s[1],
+        airline: f.airline, flightNo: f.flightNo, depTime: f.depTime, arrTime: f.arrTime, terminal: f.terminal,
+        fareType: s[3], seasonNote: s[4]
+      };
+    });
+    return {
+      id,
+      origin,
+      originName: origin === 'HND' ? '羽田空港' : '成田空港',
+      destCode,
+      destCity,
+      destAirport,
+      region,
+      category,
+      flightDurationMin: durMin,
+      baseMedian,
+      bestSeasonSummary: bestSeason,
+      flights: fObjs,
+      saleHighlights: sObjs
+    };
+  }
+
   const ROUTE_SPECS = [
-    // ===== 羽田発（HND）国内線 8路線 =====
-    {
-      id: 'HND-CTS',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'CTS',
-      destCity: '札幌（新千歳）',
-      destAirport: '新千歳空港',
-      region: '国内・北海道',
-      category: 'domestic',
-      flightDurationMin: 95,
-      baseMedian: 14800,
-      bestSeasonSummary: '1月中旬・5月中旬・6月の平日（タイムセール時 7,900円〜）',
-      flights: [
-        { airline: 'AIRDO', flightNo: 'HD11', depTime: '06:50', arrTime: '08:25', terminal: '第2ターミナル', factor: 0.86, fareName: 'AIRDOスペシャル75' },
-        { airline: 'スカイマーク', flightNo: 'BC703', depTime: '07:15', arrTime: '08:50', terminal: '第1ターミナル', factor: 0.88, fareName: 'いま得' },
-        { airline: 'ANA', flightNo: 'NH55', depTime: '09:00', arrTime: '10:35', terminal: '第2ターミナル', factor: 1.04, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL511', depTime: '10:30', arrTime: '12:05', terminal: '第1ターミナル', factor: 1.05, fareName: 'スペシャルセイバー' },
-        { airline: 'AIRDO', flightNo: 'HD35', depTime: '19:20', arrTime: '20:55', terminal: '第2ターミナル', factor: 0.82, fareName: 'DOセール' },
-        { airline: 'スカイマーク', flightNo: 'BC731', depTime: '20:25', arrTime: '22:00', terminal: '第1ターミナル', factor: 0.84, fareName: 'いま得（夜便）' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-10', price: 7900, airline: 'AIRDO', flightNo: 'HD35', depTime: '19:20', arrTime: '20:55', terminal: '第2ターミナル', fareType: 'DOセール（期間限定）', seasonNote: '6月中旬・梅雨最安値' },
-        { date: '2026-01-21', price: 8200, airline: 'JAL', flightNo: 'JL503', depTime: '07:30', arrTime: '09:05', terminal: '第1ターミナル', fareType: 'JAL国内線タイムセール', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-05-19', price: 8400, airline: 'ANA', flightNo: 'NH81', depTime: '20:00', arrTime: '21:35', terminal: '第2ターミナル', fareType: 'ANA国内線タイムセール', seasonNote: '5月中旬・GW明け' },
-        { date: '2026-06-17', price: 8600, airline: 'スカイマーク', flightNo: 'BC703', depTime: '07:15', arrTime: '08:50', terminal: '第1ターミナル', fareType: 'たす得・早期割', seasonNote: '6月中旬・水曜便' }
-      ]
-    },
-    {
-      id: 'HND-OSA',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'ITM',
-      destCity: '大阪（伊丹・関西）',
-      destAirport: '伊丹空港 / 関西国際空港',
-      region: '国内・関西',
-      category: 'domestic',
-      flightDurationMin: 70,
-      baseMedian: 12400,
-      bestSeasonSummary: '1月・6月の平日昼便・最終便（セール時 7,200円〜）',
-      flights: [
-        { airline: 'スターフライヤー', flightNo: '7G21', depTime: '07:05', arrTime: '08:25', terminal: '第1ターミナル', factor: 0.85, fareName: 'そら旅75（関空着）' },
-        { airline: 'ANA', flightNo: 'NH15', depTime: '08:00', arrTime: '09:05', terminal: '第2ターミナル', factor: 1.03, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL113', depTime: '10:30', arrTime: '11:35', terminal: '第1ターミナル', factor: 1.01, fareName: 'スペシャルセイバー' },
-        { airline: 'スターフライヤー', flightNo: '7G29', depTime: '20:15', arrTime: '21:35', terminal: '第1ターミナル', factor: 0.82, fareName: 'そら旅75（関空着）' },
-        { airline: 'ANA', flightNo: 'NH41', depTime: '20:20', arrTime: '21:25', terminal: '第2ターミナル', factor: 0.96, fareName: 'SUPER VALUE 75' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-09', price: 7200, airline: 'JAL', flightNo: 'JL119', depTime: '13:30', arrTime: '14:35', terminal: '第1ターミナル', fareType: 'JAL国内線タイムセール', seasonNote: '6月上旬・火曜昼便' },
-        { date: '2026-01-20', price: 7500, airline: 'ANA', flightNo: 'NH25', depTime: '13:00', arrTime: '14:05', terminal: '第2ターミナル', fareType: 'ANAにキュン！セール', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-05-20', price: 7800, airline: 'スターフライヤー', flightNo: '7G29', depTime: '20:15', arrTime: '21:35', terminal: '第1ターミナル', fareType: 'そら旅75（関空着）', seasonNote: '5月中旬・GW明け' },
-        { date: '2026-11-11', price: 8100, airline: 'JAL', flightNo: 'JL139', depTime: '20:20', arrTime: '21:25', terminal: '第1ターミナル', fareType: 'JALタイムセール', seasonNote: '11月中旬・夜便' }
-      ]
-    },
-    {
-      id: 'HND-FUK',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'FUK',
-      destCity: '福岡',
-      destAirport: '福岡空港',
-      region: '国内・九州',
-      category: 'domestic',
-      flightDurationMin: 115,
-      baseMedian: 14600,
-      bestSeasonSummary: '1月・6月の早朝便および夜便（セール時 8,200円〜）',
-      flights: [
-        { airline: 'スカイマーク', flightNo: 'BC001', depTime: '06:20', arrTime: '08:20', terminal: '第1ターミナル', factor: 0.84, fareName: 'いま得（早朝便）' },
-        { airline: 'スターフライヤー', flightNo: '7G41', depTime: '06:55', arrTime: '08:50', terminal: '第1ターミナル', factor: 0.89, fareName: 'そら旅75' },
-        { airline: 'ANA', flightNo: 'NH247', depTime: '10:00', arrTime: '11:55', terminal: '第2ターミナル', factor: 1.05, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL315', depTime: '11:15', arrTime: '13:10', terminal: '第1ターミナル', factor: 1.04, fareName: 'スペシャルセイバー' },
-        { airline: 'スカイマーク', flightNo: 'BC025', depTime: '19:45', arrTime: '21:40', terminal: '第1ターミナル', factor: 0.86, fareName: 'いま得' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-16', price: 8200, airline: 'スカイマーク', flightNo: 'BC001', depTime: '06:20', arrTime: '08:20', terminal: '第1ターミナル', fareType: 'いま得（最安枠）', seasonNote: '6月中旬・早朝最安' },
-        { date: '2026-01-22', price: 8500, airline: 'JAL', flightNo: 'JL303', depTime: '07:05', arrTime: '09:05', terminal: '第1ターミナル', fareType: 'JAL国内線タイムセール', seasonNote: '1月下旬・冬平日' },
-        { date: '2026-05-14', price: 8700, airline: 'スターフライヤー', flightNo: '7G53', depTime: '19:15', arrTime: '21:10', terminal: '第1ターミナル', fareType: 'そら旅75セール', seasonNote: '5月中旬・GW明け' },
-        { date: '2026-02-04', price: 8900, airline: 'ANA', flightNo: 'NH271', depTime: '19:20', arrTime: '21:15', terminal: '第2ターミナル', fareType: 'ANAタイムセール', seasonNote: '2月上旬・水曜夜便' }
-      ]
-    },
-    {
-      id: 'HND-OKA',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'OKA',
-      destCity: '沖縄（那覇）',
-      destAirport: '那覇空港',
-      region: '国内・沖縄',
-      category: 'domestic',
-      flightDurationMin: 165,
-      baseMedian: 16800,
-      bestSeasonSummary: '1月中旬〜2月上旬・5月中旬〜6月上旬（セール時 8,800円〜）',
-      flights: [
-        { airline: 'スカイマーク', flightNo: 'BC511', depTime: '06:25', arrTime: '09:15', terminal: '第1ターミナル', factor: 0.84, fareName: 'いま得' },
-        { airline: 'ソラシドエア', flightNo: '6J051', depTime: '06:45', arrTime: '09:35', terminal: '第2ターミナル', factor: 0.85, fareName: 'バーゲン75' },
-        { airline: 'ANA', flightNo: 'NH467', depTime: '09:35', arrTime: '12:20', terminal: '第2ターミナル', factor: 1.05, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL909', depTime: '10:25', arrTime: '13:10', terminal: '第1ターミナル', factor: 1.06, fareName: 'スペシャルセイバー' },
-        { airline: 'ソラシドエア', flightNo: '6J061', depTime: '18:25', arrTime: '21:15', terminal: '第2ターミナル', factor: 0.83, fareName: 'ソラシドスペシャル' }
-      ],
-      saleHighlights: [
-        { date: '2026-01-20', price: 8800, airline: 'ソラシドエア', flightNo: '6J061', depTime: '18:25', arrTime: '21:15', terminal: '第2ターミナル', fareType: 'ソラシドスペシャル', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-05-26', price: 9100, airline: 'スカイマーク', flightNo: 'BC511', depTime: '06:25', arrTime: '09:15', terminal: '第1ターミナル', fareType: 'いま得（沖縄梅雨割）', seasonNote: '5月下旬・沖縄梅雨期' },
-        { date: '2026-06-03', price: 9500, airline: 'ANA', flightNo: 'NH477', depTime: '15:50', arrTime: '18:35', terminal: '第2ターミナル', fareType: 'ANA国内線タイムセール', seasonNote: '6月上旬・平日便' },
-        { date: '2026-02-03', price: 9800, airline: 'JAL', flightNo: 'JL923', depTime: '16:50', arrTime: '19:35', terminal: '第1ターミナル', fareType: 'JALタイムセール', seasonNote: '2月上旬・火曜便' }
-      ]
-    },
-    {
-      id: 'HND-KOJ',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'KOJ',
-      destCity: '鹿児島',
-      destAirport: '鹿児島空港',
-      region: '国内・九州',
-      category: 'domestic',
-      flightDurationMin: 115,
-      baseMedian: 15200,
-      bestSeasonSummary: '1月・6月のソラシドエア/スカイマーク（セール時 8,400円〜）',
-      flights: [
-        { airline: 'ソラシドエア', flightNo: '6J071', depTime: '07:10', arrTime: '09:05', terminal: '第2ターミナル', factor: 0.85, fareName: 'バーゲン75' },
-        { airline: 'スカイマーク', flightNo: 'BC301', depTime: '07:35', arrTime: '09:30', terminal: '第1ターミナル', factor: 0.86, fareName: 'いま得' },
-        { airline: 'ANA', flightNo: 'NH623', depTime: '10:35', arrTime: '12:25', terminal: '第2ターミナル', factor: 1.04, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL647', depTime: '12:15', arrTime: '14:05', terminal: '第1ターミナル', factor: 1.05, fareName: 'スペシャルセイバー' },
-        { airline: 'ソラシドエア', flightNo: '6J079', depTime: '19:15', arrTime: '21:10', terminal: '第2ターミナル', factor: 0.84, fareName: 'ソラシドスペシャル' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-11', price: 8400, airline: 'ソラシドエア', flightNo: '6J079', depTime: '19:15', arrTime: '21:10', terminal: '第2ターミナル', fareType: 'ソラシドスペシャル', seasonNote: '6月中旬・梅雨最安' },
-        { date: '2026-01-27', price: 8700, airline: 'スカイマーク', flightNo: 'BC301', depTime: '07:35', arrTime: '09:30', terminal: '第1ターミナル', fareType: 'いま得', seasonNote: '1月下旬・冬平日' },
-        { date: '2026-05-19', price: 9200, airline: 'JAL', flightNo: 'JL653', depTime: '17:55', arrTime: '19:45', terminal: '第1ターミナル', fareType: 'JALタイムセール', seasonNote: '5月中旬・GW明け' }
-      ]
-    },
-    {
-      id: 'HND-HIJ',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'HIJ',
-      destCity: '広島',
-      destAirport: '広島空港',
-      region: '国内・中国',
-      category: 'domestic',
-      flightDurationMin: 85,
-      baseMedian: 13800,
-      bestSeasonSummary: '1月・6月のANA/JALタイムセール（7,700円〜）',
-      flights: [
-        { airline: 'ANA', flightNo: 'NH671', depTime: '06:55', arrTime: '08:20', terminal: '第2ターミナル', factor: 0.96, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL255', depTime: '08:10', arrTime: '09:35', terminal: '第1ターミナル', factor: 0.98, fareName: 'スペシャルセイバー' },
-        { airline: 'ANA', flightNo: 'NH679', depTime: '13:35', arrTime: '15:00', terminal: '第2ターミナル', factor: 0.93, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL265', depTime: '18:30', arrTime: '19:55', terminal: '第1ターミナル', factor: 0.99, fareName: 'スペシャルセイバー' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-10', price: 7700, airline: 'JAL', flightNo: 'JL259', depTime: '12:00', arrTime: '13:25', terminal: '第1ターミナル', fareType: 'JAL国内線タイムセール', seasonNote: '6月中旬・昼便最安' },
-        { date: '2026-01-21', price: 7900, airline: 'ANA', flightNo: 'NH679', depTime: '13:35', arrTime: '15:00', terminal: '第2ターミナル', fareType: 'ANA国内線タイムセール', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-05-13', price: 8200, airline: 'ANA', flightNo: 'NH685', depTime: '19:50', arrTime: '21:15', terminal: '第2ターミナル', fareType: 'ANAにキュン！セール', seasonNote: '5月中旬・GW明け' }
-      ]
-    },
-    {
-      id: 'HND-TAK',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'TAK',
-      destCity: '高松',
-      destAirport: '高松空港',
-      region: '国内・四国',
-      category: 'domestic',
-      flightDurationMin: 80,
-      baseMedian: 13400,
-      bestSeasonSummary: '1月・6月のANA/JALタイムセール（7,700円〜）',
-      flights: [
-        { airline: 'ANA', flightNo: 'NH531', depTime: '07:25', arrTime: '08:45', terminal: '第2ターミナル', factor: 0.95, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL477', depTime: '09:30', arrTime: '10:50', terminal: '第1ターミナル', factor: 0.97, fareName: 'スペシャルセイバー' },
-        { airline: 'ANA', flightNo: 'NH537', depTime: '15:35', arrTime: '16:55', terminal: '第2ターミナル', factor: 0.93, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL485', depTime: '19:20', arrTime: '20:40', terminal: '第1ターミナル', factor: 0.98, fareName: 'スペシャルセイバー' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-17', price: 7700, airline: 'ANA', flightNo: 'NH537', depTime: '15:35', arrTime: '16:55', terminal: '第2ターミナル', fareType: 'ANA国内線タイムセール', seasonNote: '6月中旬・水曜便' },
-        { date: '2026-01-28', price: 7800, airline: 'JAL', flightNo: 'JL479', depTime: '11:35', arrTime: '12:55', terminal: '第1ターミナル', fareType: 'JALタイムセール', seasonNote: '1月下旬・冬閑散期' },
-        { date: '2026-11-18', price: 8400, airline: 'ANA', flightNo: 'NH531', depTime: '07:25', arrTime: '08:45', terminal: '第2ターミナル', fareType: 'SUPER VALUE SALE', seasonNote: '11月中旬・平日' }
-      ]
-    },
-    {
-      id: 'HND-ISG',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'ISG',
-      destCity: '石垣島',
-      destAirport: '南ぬ島石垣空港',
-      region: '国内・沖縄離島',
-      category: 'domestic',
-      flightDurationMin: 205,
-      baseMedian: 21500,
-      bestSeasonSummary: '1月〜2月・5月下旬の直行便セール（11,400円〜）',
-      flights: [
-        { airline: 'ANA', flightNo: 'NH089', depTime: '06:25', arrTime: '09:50', terminal: '第2ターミナル', factor: 0.96, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL971', depTime: '06:35', arrTime: '10:00', terminal: '第1ターミナル', factor: 0.98, fareName: 'スペシャルセイバー' },
-        { airline: 'ANA', flightNo: 'NH091', depTime: '11:35', arrTime: '14:55', terminal: '第2ターミナル', factor: 1.03, fareName: 'SUPER VALUE 75' },
-        { airline: 'JAL', flightNo: 'JL973', depTime: '14:35', arrTime: '17:55', terminal: '第1ターミナル', factor: 1.01, fareName: 'スペシャルセイバー' }
-      ],
-      saleHighlights: [
-        { date: '2026-01-21', price: 11400, airline: 'ANA', flightNo: 'NH089', depTime: '06:25', arrTime: '09:50', terminal: '第2ターミナル', fareType: 'ANA国内線タイムセール', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-05-27', price: 11800, airline: 'JAL', flightNo: 'JL971', depTime: '06:35', arrTime: '10:00', terminal: '第1ターミナル', fareType: 'JALタイムセール', seasonNote: '5月下旬・八重山梅雨期' },
-        { date: '2026-02-04', price: 12500, airline: 'ANA', flightNo: 'NH091', depTime: '11:35', arrTime: '14:55', terminal: '第2ターミナル', fareType: 'ANAにキュン！セール', seasonNote: '2月上旬・昼便最安' }
-      ]
-    },
+    // =========================================================================
+    // 羽田発（HND）国内線 22路線
+    // =========================================================================
+    r('HND-CTS','HND','CTS','札幌（新千歳）','新千歳空港','国内・北海道','domestic',95,14800,'1月中旬・5月中旬・6月の平日（セール時 7,900円〜）',
+      [['AIRDO','HD11','06:50','08:25','第2ターミナル',0.86,'AIRDOスペシャル75'],['スカイマーク','BC703','07:15','08:50','第1ターミナル',0.88,'いま得'],['ANA','NH55','09:00','10:35','第2ターミナル',1.04,'SUPER VALUE 75'],['JAL','JL511','10:30','12:05','第1ターミナル',1.05,'スペシャルセイバー'],['AIRDO','HD35','19:20','20:55','第2ターミナル',0.82,'DOセール']],
+      [['2026-06-10',7900,4,'DOセール','6月中旬・梅雨最安'],['2026-01-21',8200,3,'JAL国内線タイムセール','1月中旬・冬閑散期'],['2026-05-19',8400,2,'ANA国内線タイムセール','5月中旬・GW明け'],['2026-06-17',8600,1,'たす得・早期割','6月中旬・水曜便']]),
+    r('HND-HKD','HND','HKD','函館','函館空港','国内・北海道','domestic',80,14200,'1月・6月のAIRDO/ANA/JALセール（7,800円〜）',
+      [['AIRDO','HD57','07:15','08:35','第2ターミナル',0.85,'AIRDOスペシャル75'],['JAL','JL585','07:45','09:05','第1ターミナル',1.02,'スペシャルセイバー'],['ANA','NH555','12:15','13:35','第2ターミナル',1.03,'SUPER VALUE 75'],['AIRDO','HD59','16:35','17:55','第2ターミナル',0.84,'DOセール']],
+      [['2026-06-10',7800,3,'DOセール','6月中旬・最安値'],['2026-01-21',8100,0,'AIRDOスペシャル','1月中旬・冬閑散期'],['2026-05-19',8600,1,'JALタイムセール','5月中旬・GW明け']]),
+    r('HND-AKJ','HND','AKJ','旭川','旭川空港','国内・北海道','domestic',105,15400,'1月・6月のAIRDO/JALセール（8,200円〜）',
+      [['AIRDO','HD81','06:55','08:40','第2ターミナル',0.86,'AIRDOスペシャル75'],['JAL','JL553','11:15','12:55','第1ターミナル',1.03,'スペシャルセイバー'],['AIRDO','HD87','17:05','18:50','第2ターミナル',0.84,'DOセール']],
+      [['2026-06-11',8200,2,'DOセール','6月中旬・最安値'],['2026-01-20',8600,0,'冬セール','1月中旬・平日'],['2026-05-20',9200,1,'JALタイムセール','5月中旬・GW明け']]),
+    r('HND-AXT','HND','AXT','秋田','秋田空港','国内・東北','domestic',65,13200,'1月・6月のANA/JALタイムセール（7,700円〜）',
+      [['ANA','NH401','07:45','08:50','第2ターミナル',0.96,'SUPER VALUE 75'],['JAL','JL163','10:35','11:40','第1ターミナル',0.98,'スペシャルセイバー'],['ANA','NH407','16:25','17:30','第2ターミナル',0.94,'SUPER VALUE 75']],
+      [['2026-06-09',7700,2,'ANA国内線タイムセール','6月上旬・最安値'],['2026-01-21',7900,1,'JALタイムセール','1月中旬・冬平日'],['2026-05-19',8300,0,'ANAにキュン！セール','5月中旬・GW明け']]),
+    r('HND-OSA','HND','ITM','大阪（伊丹・関西）','伊丹空港 / 関西国際空港','国内・関西','domestic',70,12400,'1月・6月の平日昼便・夜便（セール時 7,200円〜）',
+      [['スターフライヤー','7G21','07:05','08:25','第1ターミナル',0.85,'そら旅75（関空着）'],['ANA','NH15','08:00','09:05','第2ターミナル',1.03,'SUPER VALUE 75'],['JAL','JL113','10:30','11:35','第1ターミナル',1.01,'スペシャルセイバー'],['スターフライヤー','7G29','20:15','21:35','第1ターミナル',0.82,'そら旅75（関空着）']],
+      [['2026-06-09',7200,2,'JAL国内線タイムセール','6月上旬・昼便最安'],['2026-01-20',7500,1,'ANAにキュン！セール','1月中旬・冬閑散期'],['2026-05-20',7800,3,'そら旅75','5月中旬・GW明け']]),
+    r('HND-KMQ','HND','KMQ','小松（金沢）','小松空港','国内・北陸','domestic',60,12800,'1月・6月のANA/JALセール（7,500円〜）',
+      [['ANA','NH751','07:45','08:45','第2ターミナル',0.96,'SUPER VALUE 75'],['JAL','JL185','10:25','11:25','第1ターミナル',0.97,'スペシャルセイバー'],['ANA','NH755','15:30','16:30','第2ターミナル',0.93,'SUPER VALUE 75']],
+      [['2026-06-10',7500,2,'ANAタイムセール','6月中旬・最安値'],['2026-01-21',7700,1,'JALタイムセール','1月中旬・冬平日'],['2026-05-19',8100,0,'GW明けセール','5月中旬・平日']]),
+    r('HND-OKJ','HND','OKJ','岡山','岡山桃太郎空港','国内・中国','domestic',80,13600,'1月・6月のANA/JALタイムセール（7,700円〜）',
+      [['ANA','NH651','07:15','08:35','第2ターミナル',0.95,'SUPER VALUE 75'],['JAL','JL233','11:05','12:25','第1ターミナル',0.98,'スペシャルセイバー'],['ANA','NH657','17:15','18:35','第2ターミナル',0.94,'SUPER VALUE 75']],
+      [['2026-06-16',7700,2,'ANAタイムセール','6月中旬・最安値'],['2026-01-22',7900,1,'JALタイムセール','1月下旬・冬平日'],['2026-05-19',8300,0,'GW明けセール','5月中旬・平日']]),
+    r('HND-HIJ','HND','HIJ','広島','広島空港','国内・中国','domestic',85,13800,'1月・6月のANA/JALタイムセール（7,700円〜）',
+      [['ANA','NH671','06:55','08:20','第2ターミナル',0.96,'SUPER VALUE 75'],['JAL','JL255','08:10','09:35','第1ターミナル',0.98,'スペシャルセイバー'],['ANA','NH679','13:35','15:00','第2ターミナル',0.93,'SUPER VALUE 75']],
+      [['2026-06-10',7700,1,'JAL国内線タイムセール','6月中旬・昼便最安'],['2026-01-21',7900,2,'ANA国内線タイムセール','1月中旬・冬閑散期'],['2026-05-13',8200,0,'ANAにキュン！セール','5月中旬・GW明け']]),
+    r('HND-TAK','HND','TAK','高松','高松空港','国内・四国','domestic',80,13400,'1月・6月のANA/JALタイムセール（7,700円〜）',
+      [['ANA','NH531','07:25','08:45','第2ターミナル',0.95,'SUPER VALUE 75'],['JAL','JL477','09:30','10:50','第1ターミナル',0.97,'スペシャルセイバー'],['ANA','NH537','15:35','16:55','第2ターミナル',0.93,'SUPER VALUE 75']],
+      [['2026-06-17',7700,2,'ANA国内線タイムセール','6月中旬・最安値'],['2026-01-28',7800,1,'JALタイムセール','1月下旬・冬平日'],['2026-11-18',8400,0,'SUPER VALUE SALE','11月中旬・平日']]),
+    r('HND-MYJ','HND','MYJ','松山','松山空港','国内・四国','domestic',90,14200,'1月・6月のANA/JALセール（7,900円〜）',
+      [['ANA','NH583','07:25','08:55','第2ターミナル',0.96,'SUPER VALUE 75'],['JAL','JL433','09:40','11:10','第1ターミナル',0.98,'スペシャルセイバー'],['ANA','NH593','16:15','17:45','第2ターミナル',0.94,'SUPER VALUE 75']],
+      [['2026-06-10',7900,2,'ANAタイムセール','6月中旬・最安値'],['2026-01-21',8100,1,'JALタイムセール','1月中旬・冬平日'],['2026-05-19',8500,0,'GW明けセール','5月中旬・平日']]),
+    r('HND-KCZ','HND','KCZ','高知','高知龍馬空港','国内・四国','domestic',85,14000,'1月・6月のANA/JALセール（7,800円〜）',
+      [['ANA','NH561','07:40','09:05','第2ターミナル',0.95,'SUPER VALUE 75'],['JAL','JL493','10:45','12:10','第1ターミナル',0.98,'スペシャルセイバー'],['ANA','NH567','16:00','17:25','第2ターミナル',0.93,'SUPER VALUE 75']],
+      [['2026-06-16',7800,2,'ANAタイムセール','6月中旬・最安値'],['2026-01-20',8000,1,'JALタイムセール','1月中旬・冬平日'],['2026-05-19',8400,0,'GW明けセール','5月中旬・平日']]),
+    r('HND-TKS','HND','TKS','徳島','徳島阿波おどり空港','国内・四国','domestic',75,13400,'1月・6月のANA/JALセール（7,700円〜）',
+      [['JAL','JL455','07:50','09:05','第1ターミナル',0.96,'スペシャルセイバー'],['ANA','NH283','11:45','13:00','第2ターミナル',0.95,'SUPER VALUE 75'],['JAL','JL461','16:50','18:05','第1ターミナル',0.94,'スペシャルセイバー']],
+      [['2026-06-10',7700,2,'JALタイムセール','6月中旬・最安値'],['2026-01-21',7900,1,'ANAタイムセール','1月中旬・冬平日'],['2026-05-19',8300,0,'GW明けセール','5月中旬・平日']]),
+    r('HND-FUK','HND','FUK','福岡','福岡空港','国内・九州','domestic',115,14600,'1月・6月の早朝/夜便（セール時 8,200円〜）',
+      [['スカイマーク','BC001','06:20','08:20','第1ターミナル',0.84,'いま得（早朝便）'],['スターフライヤー','7G41','06:55','08:50','第1ターミナル',0.89,'そら旅75'],['ANA','NH247','10:00','11:55','第2ターミナル',1.05,'SUPER VALUE 75'],['JAL','JL315','11:15','13:10','第1ターミナル',1.04,'スペシャルセイバー'],['スカイマーク','BC025','19:45','21:40','第1ターミナル',0.86,'いま得']],
+      [['2026-06-16',8200,0,'いま得（最安枠）','6月中旬・早朝最安'],['2026-01-22',8500,3,'JAL国内線タイムセール','1月下旬・冬平日'],['2026-05-14',8700,1,'そら旅75セール','5月中旬・GW明け'],['2026-02-04',8900,2,'ANAタイムセール','2月上旬・水曜便']]),
+    r('HND-KKJ','HND','KKJ','北九州','北九州空港','国内・九州','domestic',105,13600,'1月・6月のスターフライヤー早朝・夜便（7,800円〜）',
+      [['スターフライヤー','7G71','06:30','08:15','第1ターミナル',0.85,'そら旅75'],['スターフライヤー','7G79','13:30','15:15','第1ターミナル',0.88,'そら旅75'],['JAL','JL373','10:35','12:20','第1ターミナル',1.02,'スペシャルセイバー'],['スターフライヤー','7G95','22:55','00:40','第1ターミナル',0.80,'そら旅75（深夜便）']],
+      [['2026-06-10',7800,3,'そら旅75（深夜最安）','6月中旬・最安値'],['2026-01-21',8100,0,'スターフライヤーセール','1月中旬・早朝便'],['2026-05-19',8500,1,'GW明けセール','5月中旬・昼便']]),
+    r('HND-NGS','HND','NGS','長崎','長崎空港','国内・九州','domestic',120,15000,'1月・6月のソラシドエア/スカイマーク（8,300円〜）',
+      [['ソラシドエア','6J031','07:35','09:35','第2ターミナル',0.85,'バーゲン75'],['スカイマーク','BC401','07:55','09:55','第1ターミナル',0.86,'いま得'],['ANA','NH663','11:10','13:10','第2ターミナル',1.04,'SUPER VALUE 75'],['JAL','JL613','16:30','18:30','第1ターミナル',1.05,'スペシャルセイバー']],
+      [['2026-06-11',8300,0,'ソラシドスペシャル','6月中旬・最安値'],['2026-01-21',8600,1,'いま得','1月中旬・冬平日'],['2026-05-19',9100,2,'ANAタイムセール','5月中旬・GW明け']]),
+    r('HND-KMJ','HND','KMJ','熊本','阿蘇くまもと空港','国内・九州','domestic',115,14800,'1月・6月のソラシドエアセール（8,200円〜）',
+      [['ソラシドエア','6J011','07:05','09:00','第2ターミナル',0.84,'バーゲン75'],['ANA','NH643','09:45','11:40','第2ターミナル',1.04,'SUPER VALUE 75'],['JAL','JL629','12:35','14:30','第1ターミナル',1.05,'スペシャルセイバー'],['ソラシドエア','6J019','19:35','21:30','第2ターミナル',0.83,'ソラシドスペシャル']],
+      [['2026-06-10',8200,3,'ソラシドスペシャル','6月中旬・最安値'],['2026-01-20',8500,0,'バーゲン75','1月中旬・冬平日'],['2026-05-19',8900,2,'JALタイムセール','5月中旬・GW明け']]),
+    r('HND-OIT','HND','OIT','大分','大分空港','国内・九州','domestic',105,14500,'1月・6月のソラシドエアセール（8,100円〜）',
+      [['ソラシドエア','6J089','08:05','09:50','第2ターミナル',0.85,'バーゲン75'],['ANA','NH793','10:55','12:40','第2ターミナル',1.03,'SUPER VALUE 75'],['JAL','JL665','13:15','15:00','第1ターミナル',1.04,'スペシャルセイバー'],['ソラシドエア','6J095','18:55','20:40','第2ターミナル',0.84,'ソラシドスペシャル']],
+      [['2026-06-09',8100,3,'ソラシドスペシャル','6月上旬・最安値'],['2026-01-21',8400,0,'バーゲン75','1月中旬・冬平日'],['2026-05-19',8800,1,'ANAタイムセール','5月中旬・GW明け']]),
+    r('HND-KMI','HND','KMI','宮崎','宮崎ブーゲンビリア空港','国内・九州','domestic',110,14800,'1月・6月のソラシドエアセール（8,200円〜）',
+      [['ソラシドエア','6J053','07:10','09:00','第2ターミナル',0.84,'バーゲン75'],['JAL','JL689','09:35','11:25','第1ターミナル',1.04,'スペシャルセイバー'],['ANA','NH609','13:45','15:35','第2ターミナル',1.05,'SUPER VALUE 75'],['ソラシドエア','6J065','19:35','21:25','第2ターミナル',0.83,'ソラシドスペシャル']],
+      [['2026-06-16',8200,3,'ソラシドスペシャル','6月中旬・最安値'],['2026-01-21',8500,0,'バーゲン75','1月中旬・冬平日'],['2026-05-19',8900,1,'JALタイムセール','5月中旬・GW明け']]),
+    r('HND-KOJ','HND','KOJ','鹿児島','鹿児島空港','国内・九州','domestic',115,15200,'1月・6月のソラシドエア/スカイマーク（8,400円〜）',
+      [['ソラシドエア','6J071','07:10','09:05','第2ターミナル',0.85,'バーゲン75'],['スカイマーク','BC301','07:35','09:30','第1ターミナル',0.86,'いま得'],['ANA','NH623','10:35','12:25','第2ターミナル',1.04,'SUPER VALUE 75'],['ソラシドエア','6J079','19:15','21:10','第2ターミナル',0.84,'ソラシドスペシャル']],
+      [['2026-06-11',8400,3,'ソラシドスペシャル','6月中旬・最安値'],['2026-01-27',8700,1,'いま得','1月下旬・冬平日'],['2026-05-19',9200,2,'ANAタイムセール','5月中旬・GW明け']]),
+    r('HND-OKA','HND','OKA','沖縄（那覇）','那覇空港','国内・沖縄','domestic',165,16800,'1月中旬〜2月上旬・5月下旬の沖縄梅雨期（8,800円〜）',
+      [['スカイマーク','BC511','06:25','09:15','第1ターミナル',0.84,'いま得'],['ソラシドエア','6J051','06:45','09:35','第2ターミナル',0.85,'バーゲン75'],['ANA','NH467','09:35','12:20','第2ターミナル',1.05,'SUPER VALUE 75'],['JAL','JL909','10:25','13:10','第1ターミナル',1.06,'スペシャルセイバー'],['ソラシドエア','6J061','18:25','21:15','第2ターミナル',0.83,'ソラシドスペシャル']],
+      [['2026-01-20',8800,4,'ソラシドスペシャル','1月中旬・冬閑散期'],['2026-05-26',9100,0,'いま得（沖縄梅雨割）','5月下旬・梅雨期'],['2026-06-03',9500,2,'ANAタイムセール','6月上旬・平日'],['2026-02-03',9800,3,'JALタイムセール','2月上旬・火曜便']]),
+    r('HND-MMY','HND','MMY','宮古島','宮古空港 / 下地島空港','国内・沖縄離島','domestic',195,20500,'1月〜2月・5月下旬のスカイマーク/ANA/JAL（10,800円〜）',
+      [['スカイマーク','BC613','11:05','14:20','第1ターミナル',0.86,'いま得（下地島着）'],['ANA','NH087','11:45','15:00','第2ターミナル',1.04,'SUPER VALUE 75'],['JAL','JL931','06:55','10:10','第1ターミナル',1.05,'スペシャルセイバー']],
+      [['2026-01-21',10800,0,'いま得（下地島着）','1月中旬・最安値'],['2026-05-26',11500,1,'ANAタイムセール','5月下旬・梅雨期'],['2026-02-04',11900,2,'JALタイムセール','2月上旬・早朝便']]),
+    r('HND-ISG','HND','ISG','石垣島','南ぬ島石垣空港','国内・沖縄離島','domestic',205,21500,'1月〜2月・5月下旬の直行便セール（11,400円〜）',
+      [['ANA','NH089','06:25','09:50','第2ターミナル',0.96,'SUPER VALUE 75'],['JAL','JL971','06:35','10:00','第1ターミナル',0.98,'スペシャルセイバー'],['ANA','NH091','11:35','14:55','第2ターミナル',1.03,'SUPER VALUE 75']],
+      [['2026-01-21',11400,0,'ANA国内線タイムセール','1月中旬・最安値'],['2026-05-27',11800,1,'JALタイムセール','5月下旬・梅雨期'],['2026-02-04',12500,2,'ANAにキュン！セール','2月上旬・昼便最安']]),
 
-    // ===== 成田発（NRT）国内線 6路線 =====
-    {
-      id: 'NRT-CTS',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'CTS',
-      destCity: '札幌（新千歳）',
-      destAirport: '新千歳空港',
-      region: '国内・北海道',
-      category: 'domestic',
-      flightDurationMin: 105,
-      baseMedian: 8600,
-      bestSeasonSummary: '1月中旬・5月中旬・6月のLCCセール（4,490円〜）',
-      flights: [
-        { airline: 'ジェットスター', flightNo: 'GK101', depTime: '06:20', arrTime: '08:05', terminal: '第3ターミナル', factor: 0.84, fareName: 'Starter（早朝便）' },
-        { airline: 'Peach', flightNo: 'MM563', depTime: '07:20', arrTime: '09:05', terminal: '第1ターミナル', factor: 0.90, fareName: 'ミニマム' },
-        { airline: 'スプリング・ジャパン', flightNo: 'IJ831', depTime: '09:20', arrTime: '11:05', terminal: '第3ターミナル', factor: 0.86, fareName: 'ラッキースプリング' },
-        { airline: 'ジェットスター', flightNo: 'GK111', depTime: '12:55', arrTime: '14:40', terminal: '第3ターミナル', factor: 0.95, fareName: 'Starter' },
-        { airline: 'Peach', flightNo: 'MM581', depTime: '16:40', arrTime: '18:25', terminal: '第1ターミナル', factor: 0.92, fareName: 'ミニマム' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-09', price: 4490, airline: 'ジェットスター', flightNo: 'GK101', depTime: '06:20', arrTime: '08:05', terminal: '第3ターミナル', fareType: 'スーパースターセール', seasonNote: '6月上旬・早朝最安' },
-        { date: '2026-01-20', price: 4890, airline: 'スプリング・ジャパン', flightNo: 'IJ831', depTime: '09:20', arrTime: '11:05', terminal: '第3ターミナル', fareType: '737セール', seasonNote: '1月中旬・午前便最安' },
-        { date: '2026-05-19', price: 5190, airline: 'Peach', flightNo: 'MM563', depTime: '07:20', arrTime: '09:05', terminal: '第1ターミナル', fareType: 'Peach国内線セール', seasonNote: '5月中旬・GW明け' },
-        { date: '2026-06-17', price: 5390, airline: 'Peach', flightNo: 'MM581', depTime: '16:40', arrTime: '18:25', terminal: '第1ターミナル', fareType: 'Peach国内線セール', seasonNote: '6月中旬・夕方便' }
-      ]
-    },
-    {
-      id: 'NRT-KIX',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'KIX',
-      destCity: '大阪（関西）',
-      destAirport: '関西国際空港',
-      region: '国内・関西',
-      category: 'domestic',
-      flightDurationMin: 90,
-      baseMedian: 7400,
-      bestSeasonSummary: '1月・6月のPeach/ジェットスターセール（3,980円〜）',
-      flights: [
-        { airline: 'Peach', flightNo: 'MM312', depTime: '07:50', arrTime: '09:25', terminal: '第1ターミナル', factor: 0.90, fareName: 'ミニマム' },
-        { airline: 'ジェットスター', flightNo: 'GK203', depTime: '09:40', arrTime: '11:15', terminal: '第3ターミナル', factor: 0.88, fareName: 'Starter' },
-        { airline: 'Peach', flightNo: 'MM318', depTime: '15:10', arrTime: '16:40', terminal: '第1ターミナル', factor: 0.94, fareName: 'ミニマム' },
-        { airline: 'ジェットスター', flightNo: 'GK211', depTime: '19:45', arrTime: '21:15', terminal: '第3ターミナル', factor: 0.85, fareName: 'Starter（夜便）' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-10', price: 3980, airline: 'ジェットスター', flightNo: 'GK211', depTime: '19:45', arrTime: '21:15', terminal: '第3ターミナル', fareType: 'スーパースターセール', seasonNote: '6月中旬・夜便最安' },
-        { date: '2026-01-21', price: 4290, airline: 'Peach', flightNo: 'MM312', depTime: '07:50', arrTime: '09:25', terminal: '第1ターミナル', fareType: 'Peachタイムセール', seasonNote: '1月中旬・冬平日' },
-        { date: '2026-05-20', price: 4580, airline: 'ジェットスター', flightNo: 'GK203', depTime: '09:40', arrTime: '11:15', terminal: '第3ターミナル', fareType: 'Club Jetstarセール', seasonNote: '5月中旬・午前便' }
-      ]
-    },
-    {
-      id: 'NRT-FUK',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'FUK',
-      destCity: '福岡',
-      destAirport: '福岡空港',
-      region: '国内・九州',
-      category: 'domestic',
-      flightDurationMin: 130,
-      baseMedian: 9200,
-      bestSeasonSummary: '1月・5月中旬・6月の早朝/夕方LCC便（4,790円〜）',
-      flights: [
-        { airline: 'ジェットスター', flightNo: 'GK501', depTime: '06:15', arrTime: '08:25', terminal: '第3ターミナル', factor: 0.83, fareName: 'Starter（早朝便）' },
-        { airline: 'Peach', flightNo: 'MM521', depTime: '07:45', arrTime: '09:55', terminal: '第1ターミナル', factor: 0.91, fareName: 'ミニマム' },
-        { airline: 'ジェットスター', flightNo: 'GK507', depTime: '11:40', arrTime: '13:50', terminal: '第3ターミナル', factor: 0.96, fareName: 'Starter' },
-        { airline: 'Peach', flightNo: 'MM525', depTime: '16:15', arrTime: '18:25', terminal: '第1ターミナル', factor: 0.92, fareName: 'ミニマム' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-16', price: 4790, airline: 'ジェットスター', flightNo: 'GK501', depTime: '06:15', arrTime: '08:25', terminal: '第3ターミナル', fareType: 'スーパースターセール', seasonNote: '6月中旬・早朝最安' },
-        { date: '2026-01-27', price: 5290, airline: 'Peach', flightNo: 'MM521', depTime: '07:45', arrTime: '09:55', terminal: '第1ターミナル', fareType: 'Peach国内線セール', seasonNote: '1月下旬・冬閑散期' },
-        { date: '2026-05-19', price: 5580, airline: 'ジェットスター', flightNo: 'GK507', depTime: '11:40', arrTime: '13:50', terminal: '第3ターミナル', fareType: 'スーパースターセール', seasonNote: '5月中旬・昼便最安' }
-      ]
-    },
-    {
-      id: 'NRT-OKA',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'OKA',
-      destCity: '沖縄（那覇）',
-      destAirport: '那覇空港',
-      region: '国内・沖縄',
-      category: 'domestic',
-      flightDurationMin: 185,
-      baseMedian: 10800,
-      bestSeasonSummary: '1月・5月下旬の沖縄梅雨セール（5,490円〜）',
-      flights: [
-        { airline: 'Peach', flightNo: 'MM501', depTime: '07:05', arrTime: '10:15', terminal: '第1ターミナル', factor: 0.88, fareName: 'ミニマム' },
-        { airline: 'ジェットスター', flightNo: 'GK303', depTime: '08:25', arrTime: '11:30', terminal: '第3ターミナル', factor: 0.89, fareName: 'Starter' },
-        { airline: 'Peach', flightNo: 'MM505', depTime: '12:40', arrTime: '15:50', terminal: '第1ターミナル', factor: 0.96, fareName: 'ミニマム' },
-        { airline: 'ジェットスター', flightNo: 'GK309', depTime: '15:50', arrTime: '19:00', terminal: '第3ターミナル', factor: 0.91, fareName: 'Starter' }
-      ],
-      saleHighlights: [
-        { date: '2026-05-26', price: 5490, airline: 'Peach', flightNo: 'MM501', depTime: '07:05', arrTime: '10:15', terminal: '第1ターミナル', fareType: 'Peach沖縄セール', seasonNote: '5月下旬・沖縄梅雨期' },
-        { date: '2026-01-20', price: 5890, airline: 'ジェットスター', flightNo: 'GK303', depTime: '08:25', arrTime: '11:30', terminal: '第3ターミナル', fareType: 'スーパースターセール', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-06-03', price: 6290, airline: 'Peach', flightNo: 'MM505', depTime: '12:40', arrTime: '15:50', terminal: '第1ターミナル', fareType: 'Peachタイムセール', seasonNote: '6月上旬・昼便' }
-      ]
-    },
-    {
-      id: 'NRT-HIJ',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'HIJ',
-      destCity: '広島',
-      destAirport: '広島空港',
-      region: '国内・中国',
-      category: 'domestic',
-      flightDurationMin: 100,
-      baseMedian: 7800,
-      bestSeasonSummary: '毎月7日のスプリング・ジャパン「737セール」（3,980円〜）',
-      flights: [
-        { airline: 'スプリング・ジャパン', flightNo: 'IJ621', depTime: '09:30', arrTime: '11:10', terminal: '第3ターミナル', factor: 0.92, fareName: 'ラッキースプリング' },
-        { airline: 'スプリング・ジャパン', flightNo: 'IJ623', depTime: '16:50', arrTime: '18:30', terminal: '第3ターミナル', factor: 0.90, fareName: 'ラッキースプリング' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-09', price: 3980, airline: 'スプリング・ジャパン', flightNo: 'IJ623', depTime: '16:50', arrTime: '18:30', terminal: '第3ターミナル', fareType: '737セール', seasonNote: '6月上旬・最安値' },
-        { date: '2026-01-21', price: 4280, airline: 'スプリング・ジャパン', flightNo: 'IJ621', depTime: '09:30', arrTime: '11:10', terminal: '第3ターミナル', fareType: '737セール', seasonNote: '1月中旬・午前便' },
-        { date: '2026-05-19', price: 4580, airline: 'スプリング・ジャパン', flightNo: 'IJ621', depTime: '09:30', arrTime: '11:10', terminal: '第3ターミナル', fareType: 'GW明けセール', seasonNote: '5月中旬・平日' }
-      ]
-    },
-    {
-      id: 'NRT-TAK',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'TAK',
-      destCity: '高松',
-      destAirport: '高松空港',
-      region: '国内・四国',
-      category: 'domestic',
-      flightDurationMin: 95,
-      baseMedian: 7200,
-      bestSeasonSummary: '1月・6月のジェットスターセール（3,890円〜）',
-      flights: [
-        { airline: 'ジェットスター', flightNo: 'GK411', depTime: '08:15', arrTime: '09:50', terminal: '第3ターミナル', factor: 0.92, fareName: 'Starter' },
-        { airline: 'ジェットスター', flightNo: 'GK417', depTime: '15:10', arrTime: '16:45', terminal: '第3ターミナル', factor: 0.90, fareName: 'Starter' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-16', price: 3890, airline: 'ジェットスター', flightNo: 'GK417', depTime: '15:10', arrTime: '16:45', terminal: '第3ターミナル', fareType: 'スーパースターセール', seasonNote: '6月中旬・午後便最安' },
-        { date: '2026-01-20', price: 4190, airline: 'ジェットスター', flightNo: 'GK411', depTime: '08:15', arrTime: '09:50', terminal: '第3ターミナル', fareType: 'Club Jetstarセール', seasonNote: '1月中旬・冬平日' },
-        { date: '2026-11-10', price: 4590, airline: 'ジェットスター', flightNo: 'GK417', depTime: '15:10', arrTime: '16:45', terminal: '第3ターミナル', fareType: '秋セール', seasonNote: '11月上旬・平日' }
-      ]
-    },
+    // =========================================================================
+    // 成田発（NRT）国内線 15路線
+    // =========================================================================
+    r('NRT-CTS','NRT','CTS','札幌（新千歳）','新千歳空港','国内・北海道','domestic',105,8600,'1月中旬・5月中旬・6月のLCCセール（4,490円〜）',
+      [['ジェットスター','GK101','06:20','08:05','第3ターミナル',0.84,'Starter（早朝便）'],['Peach','MM563','07:20','09:05','第1ターミナル',0.90,'ミニマム'],['スプリング・ジャパン','IJ831','09:20','11:05','第3ターミナル',0.86,'ラッキースプリング'],['Peach','MM581','16:40','18:25','第1ターミナル',0.92,'ミニマム']],
+      [['2026-06-09',4490,0,'スーパースターセール','6月上旬・早朝最安'],['2026-01-20',4890,2,'737セール','1月中旬・午前便最安'],['2026-05-19',5190,1,'Peach国内線セール','5月中旬・GW明け'],['2026-06-17',5390,3,'Peach国内線セール','6月中旬・夕方便']]),
+    r('NRT-KIX','NRT','KIX','大阪（関西）','関西国際空港','国内・関西','domestic',90,7400,'1月・6月のPeach/ジェットスターセール（3,980円〜）',
+      [['Peach','MM312','07:50','09:25','第1ターミナル',0.90,'ミニマム'],['ジェットスター','GK203','09:40','11:15','第3ターミナル',0.88,'Starter'],['ジェットスター','GK211','19:45','21:15','第3ターミナル',0.85,'Starter（夜便）']],
+      [['2026-06-10',3980,2,'スーパースターセール','6月中旬・夜便最安'],['2026-01-21',4290,0,'Peachタイムセール','1月中旬・冬平日'],['2026-05-20',4580,1,'Club Jetstarセール','5月中旬・午前便']]),
+    r('NRT-HIJ','NRT','HIJ','広島','広島空港','国内・中国','domestic',100,7800,'毎月7日のスプリング・ジャパン「737セール」（3,980円〜）',
+      [['スプリング・ジャパン','IJ621','09:30','11:10','第3ターミナル',0.92,'ラッキースプリング'],['スプリング・ジャパン','IJ623','16:50','18:30','第3ターミナル',0.90,'ラッキースプリング']],
+      [['2026-06-09',3980,1,'737セール','6月上旬・最安値'],['2026-01-21',4280,0,'737セール','1月中旬・午前便'],['2026-05-19',4580,0,'GW明けセール','5月中旬・平日']]),
+    r('NRT-TAK','NRT','TAK','高松','高松空港','国内・四国','domestic',95,7200,'1月・6月のジェットスターセール（3,890円〜）',
+      [['ジェットスター','GK411','08:15','09:50','第3ターミナル',0.92,'Starter'],['ジェットスター','GK417','15:10','16:45','第3ターミナル',0.90,'Starter']],
+      [['2026-06-16',3890,1,'スーパースターセール','6月中旬・最安値'],['2026-01-20',4190,0,'Club Jetstarセール','1月中旬・冬平日'],['2026-11-10',4590,1,'秋セール','11月上旬・平日']]),
+    r('NRT-MYJ','NRT','MYJ','松山','松山空港','国内・四国','domestic',105,7600,'1月・6月のジェットスターセール（4,190円〜）',
+      [['ジェットスター','GK401','07:45','09:30','第3ターミナル',0.90,'Starter'],['ジェットスター','GK405','16:05','17:50','第3ターミナル',0.91,'Starter']],
+      [['2026-06-10',4190,0,'スーパースターセール','6月中旬・最安値'],['2026-01-21',4490,1,'冬セール','1月中旬・夕方便']]),
+    r('NRT-KCZ','NRT','KCZ','高知','高知龍馬空港','国内・四国','domestic',100,7500,'1月・6月のジェットスターセール（4,090円〜）',
+      [['ジェットスター','GK423','11:45','13:25','第3ターミナル',0.91,'Starter']],
+      [['2026-06-16',4090,0,'スーパースターセール','6月中旬・最安値'],['2026-01-20',4390,0,'冬セール','1月中旬・昼便']]),
+    r('NRT-FUK','NRT','FUK','福岡','福岡空港','国内・九州','domestic',130,9200,'1月・5月中旬・6月のLCCセール（4,790円〜）',
+      [['ジェットスター','GK501','06:15','08:25','第3ターミナル',0.83,'Starter（早朝便）'],['Peach','MM521','07:45','09:55','第1ターミナル',0.91,'ミニマム'],['ジェットスター','GK507','11:40','13:50','第3ターミナル',0.96,'Starter'],['Peach','MM525','16:15','18:25','第1ターミナル',0.92,'ミニマム']],
+      [['2026-06-16',4790,0,'スーパースターセール','6月中旬・早朝最安'],['2026-01-27',5290,1,'Peach国内線セール','1月下旬・冬閑散期'],['2026-05-19',5580,2,'スーパースターセール','5月中旬・昼便']]),
+    r('NRT-NGS','NRT','NGS','長崎','長崎空港','国内・九州','domestic',135,8800,'1月・6月のジェットスターセール（4,690円〜）',
+      [['ジェットスター','GK643','10:55','13:10','第3ターミナル',0.90,'Starter']],
+      [['2026-06-10',4690,0,'スーパースターセール','6月中旬・最安値'],['2026-01-21',4990,0,'冬セール','1月中旬・午前便']]),
+    r('NRT-KMJ','NRT','KMJ','熊本','阿蘇くまもと空港','国内・九州','domestic',130,8600,'1月・6月のジェットスターセール（4,590円〜）',
+      [['ジェットスター','GK611','07:35','09:45','第3ターミナル',0.89,'Starter'],['ジェットスター','GK615','13:45','15:55','第3ターミナル',0.92,'Starter']],
+      [['2026-06-16',4590,0,'スーパースターセール','6月中旬・最安値'],['2026-01-20',4890,1,'冬セール','1月中旬・午後便']]),
+    r('NRT-OIT','NRT','OIT','大分','大分空港','国内・九州','domestic',120,8400,'1月・6月のジェットスター/Peachセール（4,490円〜）',
+      [['ジェットスター','GK603','09:30','11:30','第3ターミナル',0.90,'Starter'],['Peach','MM555','12:55','14:55','第1ターミナル',0.92,'ミニマム']],
+      [['2026-06-09',4490,0,'スーパースターセール','6月上旬・最安値'],['2026-01-21',4790,1,'Peachセール','1月中旬・昼便']]),
+    r('NRT-KMI','NRT','KMI','宮崎','宮崎ブーゲンビリア空港','国内・九州','domestic',125,8500,'1月・6月のジェットスターセール（4,590円〜）',
+      [['ジェットスター','GK631','08:40','10:45','第3ターミナル',0.90,'Starter']],
+      [['2026-06-10',4590,0,'スーパースターセール','6月中旬・最安値'],['2026-01-21',4890,0,'冬セール','1月中旬・午前便']]),
+    r('NRT-KOJ','NRT','KOJ','鹿児島','鹿児島空港','国内・九州','domestic',130,8700,'1月・6月のジェットスター/Peachセール（4,690円〜）',
+      [['ジェットスター','GK621','07:30','09:40','第3ターミナル',0.89,'Starter'],['Peach','MM541','10:50','13:00','第1ターミナル',0.92,'ミニマム']],
+      [['2026-06-11',4690,0,'スーパースターセール','6月中旬・最安値'],['2026-01-20',4990,1,'Peachセール','1月中旬・午前便']]),
+    r('NRT-ASJ','NRT','ASJ','奄美大島','奄美空港','国内・九州離島','domestic',160,9600,'1月・5月下旬のPeachセール（4,990円〜）',
+      [['Peach','MM541','12:25','15:05','第1ターミナル',0.90,'ミニマム']],
+      [['2026-05-26',4990,0,'Peach奄美セール','5月下旬・梅雨最安'],['2026-01-21',5490,0,'冬セール','1月中旬・昼便']]),
+    r('NRT-OKA','NRT','OKA','沖縄（那覇）','那覇空港','国内・沖縄','domestic',185,10800,'1月・5月下旬の沖縄梅雨セール（5,490円〜）',
+      [['Peach','MM501','07:05','10:15','第1ターミナル',0.88,'ミニマム'],['ジェットスター','GK303','08:25','11:30','第3ターミナル',0.89,'Starter'],['Peach','MM505','12:40','15:50','第1ターミナル',0.96,'ミニマム']],
+      [['2026-05-26',5490,0,'Peach沖縄セール','5月下旬・沖縄梅雨期'],['2026-01-20',5890,1,'スーパースターセール','1月中旬・冬閑散期'],['2026-06-03',6290,2,'Peachタイムセール','6月上旬・昼便']]),
+    r('NRT-ISG','NRT','ISG','石垣島','南ぬ島石垣空港','国内・沖縄離島','domestic',220,12800,'1月・5月下旬のPeach直行便セール（6,490円〜）',
+      [['Peach','MM533','07:10','10:50','第1ターミナル',0.90,'ミニマム']],
+      [['2026-05-26',6490,0,'Peach石垣セール','5月下旬・最安値'],['2026-01-21',6990,0,'冬セール','1月中旬・早朝便']]),
 
-    // ===== 羽田発（HND）国際線 5路線 =====
-    {
-      id: 'HND-SEL',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'GMP',
-      destCity: 'ソウル（金浦・仁川）',
-      destAirport: '金浦国際空港 / 仁川国際空港',
-      region: '海外・東アジア',
-      category: 'international',
-      flightDurationMin: 155,
-      baseMedian: 28500,
-      bestSeasonSummary: '1月〜2月・6月のPeach深夜便（諸税込 13,800円〜）',
-      flights: [
-        { airline: 'Peach', flightNo: 'MM809', depTime: '01:55', arrTime: '04:30', terminal: '第3ターミナル', factor: 0.62, fareName: 'ミニマム（仁川着・深夜便）' },
-        { airline: 'ANA', flightNo: 'NH861', depTime: '08:40', arrTime: '11:05', terminal: '第2ターミナル', factor: 1.08, fareName: 'Economy Value（金浦着）' },
-        { airline: '大韓航空', flightNo: 'KE2102', depTime: '12:25', arrTime: '14:55', terminal: '第3ターミナル', factor: 1.05, fareName: 'Standard（金浦着）' },
-        { airline: 'JAL', flightNo: 'JL093', depTime: '15:45', arrTime: '18:10', terminal: '第3ターミナル', factor: 1.09, fareName: 'Special（金浦着）' }
-      ],
-      saleHighlights: [
-        { date: '2026-02-04', price: 13800, airline: 'Peach', flightNo: 'MM809', depTime: '01:55', arrTime: '04:30', terminal: '第3ターミナル', fareType: '国際線タイムセール（仁川着）', seasonNote: '2月上旬・深夜便最安' },
-        { date: '2026-06-10', price: 14600, airline: 'Peach', flightNo: 'MM809', depTime: '01:55', arrTime: '04:30', terminal: '第3ターミナル', fareType: '梅雨セール（仁川着）', seasonNote: '6月中旬・水曜深夜' },
-        { date: '2026-01-21', price: 15200, airline: 'Peach', flightNo: 'MM809', depTime: '01:55', arrTime: '04:30', terminal: '第3ターミナル', fareType: '冬セール（仁川着）', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-06-16', price: 23800, airline: '大韓航空', flightNo: 'KE2102', depTime: '12:25', arrTime: '14:55', terminal: '第3ターミナル', fareType: '早期割引（金浦着）', seasonNote: '6月中旬・昼便FSC最安' }
-      ]
-    },
-    {
-      id: 'HND-TPE',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'TSA',
-      destCity: '台北（松山・桃園）',
-      destAirport: '台北松山空港 / 桃園国際空港',
-      region: '海外・東アジア',
-      category: 'international',
-      flightDurationMin: 220,
-      baseMedian: 34000,
-      bestSeasonSummary: '2月・6月のタイガーエア台湾/Peach早朝便（諸税込 15,900円〜）',
-      flights: [
-        { airline: 'タイガーエア台湾', flightNo: 'IT217', depTime: '05:25', arrTime: '08:15', terminal: '第3ターミナル', factor: 0.64, fareName: 'tigerlight（桃園着・早朝便）' },
-        { airline: 'Peach', flightNo: 'MM859', depTime: '05:55', arrTime: '08:55', terminal: '第3ターミナル', factor: 0.68, fareName: 'ミニマム（桃園着・早朝便）' },
-        { airline: 'エバー航空', flightNo: 'BR191', depTime: '12:15', arrTime: '15:05', terminal: '第3ターミナル', factor: 1.08, fareName: 'Basic（松山着）' },
-        { airline: 'JAL', flightNo: 'JL097', depTime: '08:55', arrTime: '11:45', terminal: '第3ターミナル', factor: 1.12, fareName: 'Special（松山着）' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-09', price: 15900, airline: 'タイガーエア台湾', flightNo: 'IT217', depTime: '05:25', arrTime: '08:15', terminal: '第3ターミナル', fareType: 'タイガーセール（桃園着）', seasonNote: '6月上旬・早朝最安' },
-        { date: '2026-02-03', price: 16800, airline: 'Peach', flightNo: 'MM859', depTime: '05:55', arrTime: '08:55', terminal: '第3ターミナル', fareType: '国際線セール（桃園着）', seasonNote: '2月上旬・冬オフ' },
-        { date: '2026-05-19', price: 17500, airline: 'タイガーエア台湾', flightNo: 'IT217', depTime: '05:25', arrTime: '08:15', terminal: '第3ターミナル', fareType: 'GW明けセール（桃園着）', seasonNote: '5月中旬・火曜早朝' },
-        { date: '2026-06-17', price: 28900, airline: 'エバー航空', flightNo: 'BR191', depTime: '12:15', arrTime: '15:05', terminal: '第3ターミナル', fareType: '早期割（松山着）', seasonNote: '6月中旬・昼便FSC最安' }
-      ]
-    },
-    {
-      id: 'HND-HKG',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'HKG',
-      destCity: '香港',
-      destAirport: '香港国際空港',
-      region: '海外・東アジア',
-      category: 'international',
-      flightDurationMin: 270,
-      baseMedian: 36500,
-      bestSeasonSummary: '2月・6月・11月の香港エクスプレス深夜便（諸税込 16,800円〜）',
-      flights: [
-        { airline: '香港エクスプレス', flightNo: 'UO625', depTime: '01:55', arrTime: '05:45', terminal: '第3ターミナル', factor: 0.60, fareName: 'ウルトラライト（深夜便）' },
-        { airline: '香港エクスプレス', flightNo: 'UO629', depTime: '06:35', arrTime: '10:30', terminal: '第3ターミナル', factor: 0.66, fareName: 'ウルトラライト（早朝便）' },
-        { airline: 'キャセイパシフィック', flightNo: 'CX543', depTime: '10:35', arrTime: '14:30', terminal: '第3ターミナル', factor: 1.10, fareName: 'Economy Light' },
-        { airline: 'ANA', flightNo: 'NH859', depTime: '08:50', arrTime: '12:40', terminal: '第2ターミナル', factor: 1.15, fareName: 'Economy Value' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-10', price: 16800, airline: '香港エクスプレス', flightNo: 'UO625', depTime: '01:55', arrTime: '05:45', terminal: '第3ターミナル', fareType: 'フラッシュセール', seasonNote: '6月中旬・深夜最安' },
-        { date: '2026-02-05', price: 17900, airline: '香港エクスプレス', flightNo: 'UO629', depTime: '06:35', arrTime: '10:30', terminal: '第3ターミナル', fareType: 'ウルトラライトセール', seasonNote: '2月上旬・早朝便' },
-        { date: '2026-11-12', price: 18600, airline: '香港エクスプレス', flightNo: 'UO625', depTime: '01:55', arrTime: '05:45', terminal: '第3ターミナル', fareType: 'オータムセール', seasonNote: '11月中旬・深夜便' },
-        { date: '2026-06-16', price: 31200, airline: 'キャセイパシフィック', flightNo: 'CX543', depTime: '10:35', arrTime: '14:30', terminal: '第3ターミナル', fareType: 'サマー早割', seasonNote: '6月中旬・昼便FSC' }
-      ]
-    },
-    {
-      id: 'HND-BKK',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'BKK',
-      destCity: 'バンコク',
-      destAirport: 'スワンナプーム国際空港',
-      region: '海外・東南アジア',
-      category: 'international',
-      flightDurationMin: 390,
-      baseMedian: 56000,
-      bestSeasonSummary: '6月・9月〜10月のタイ国際航空深夜便（諸税込 31,800円〜）',
-      flights: [
-        { airline: 'タイ国際航空', flightNo: 'TG661', depTime: '00:20', arrTime: '05:05', terminal: '第3ターミナル', factor: 0.85, fareName: 'Economy Saver（深夜便）' },
-        { airline: 'タイ国際航空', flightNo: 'TG683', depTime: '10:35', arrTime: '15:25', terminal: '第3ターミナル', factor: 0.94, fareName: 'Economy Saver' },
-        { airline: 'ANA', flightNo: 'NH847', depTime: '11:05', arrTime: '15:55', terminal: '第2ターミナル', factor: 1.08, fareName: 'Economy Value' },
-        { airline: 'JAL', flightNo: 'JL033', depTime: '00:05', arrTime: '04:55', terminal: '第3ターミナル', factor: 1.04, fareName: 'Special Saver' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-11', price: 31800, airline: 'タイ国際航空', flightNo: 'TG661', depTime: '00:20', arrTime: '05:05', terminal: '第3ターミナル', fareType: 'タイ雨季プロモーション', seasonNote: '6月中旬・深夜最安' },
-        { date: '2026-09-16', price: 33400, airline: 'タイ国際航空', flightNo: 'TG683', depTime: '10:35', arrTime: '15:25', terminal: '第3ターミナル', fareType: 'オータムセール', seasonNote: '9月中旬・昼便最安' },
-        { date: '2026-05-20', price: 35800, airline: 'JAL', flightNo: 'JL033', depTime: '00:05', arrTime: '04:55', terminal: '第3ターミナル', fareType: 'JAL国際線タイムセール', seasonNote: '5月中旬・GW明け' }
-      ]
-    },
-    {
-      id: 'HND-LAX',
-      origin: 'HND',
-      originName: '羽田空港',
-      destCode: 'LAX',
-      destCity: 'ロサンゼルス',
-      destAirport: 'ロサンゼルス国際空港',
-      region: '海外・北米',
-      category: 'international',
-      flightDurationMin: 615,
-      baseMedian: 108000,
-      bestSeasonSummary: '1月下旬〜2月・11月の平日直行便（諸税込 68,500円〜）',
-      flights: [
-        { airline: 'ユナイテッド航空', flightNo: 'UA038', depTime: '18:25', arrTime: '12:25', terminal: '第3ターミナル', factor: 0.90, fareName: 'Basic Economy' },
-        { airline: 'ANA', flightNo: 'NH106', depTime: '22:55', arrTime: '17:00', terminal: '第2ターミナル', factor: 1.03, fareName: 'Economy Value' },
-        { airline: 'JAL', flightNo: 'JL016', depTime: '17:00', arrTime: '11:10', terminal: '第3ターミナル', factor: 1.05, fareName: 'Special Saver' }
-      ],
-      saleHighlights: [
-        { date: '2026-02-04', price: 68500, airline: 'ユナイテッド航空', flightNo: 'UA038', depTime: '18:25', arrTime: '12:25', terminal: '第3ターミナル', fareType: 'ウィンターセール', seasonNote: '2月上旬・最安値' },
-        { date: '2026-01-21', price: 72400, airline: 'ANA', flightNo: 'NH106', depTime: '22:55', arrTime: '17:00', terminal: '第2ターミナル', fareType: '北米タイムセール', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-11-11', price: 74900, airline: 'JAL', flightNo: 'JL016', depTime: '17:00', arrTime: '11:10', terminal: '第3ターミナル', fareType: '国際線タイムセール', seasonNote: '11月中旬・平日' }
-      ]
-    },
+    // =========================================================================
+    // 羽田発（HND）国際線 41路線
+    // =========================================================================
+    // --- 東アジア (6) ---
+    r('HND-SEL','HND','GMP','ソウル（金浦・仁川）','金浦国際空港 / 仁川国際空港','海外・東アジア','international',155,28500,'1月〜2月・6月のPeach深夜便（諸税込 13,800円〜）',
+      [['Peach','MM809','01:55','04:30','第3ターミナル',0.62,'ミニマム（仁川着・深夜便）'],['ANA','NH861','08:40','11:05','第2ターミナル',1.08,'Economy Value（金浦着）'],['大韓航空','KE2102','12:25','14:55','第3ターミナル',1.05,'Standard（金浦着）'],['JAL','JL093','15:45','18:10','第3ターミナル',1.09,'Special（金浦着）']],
+      [['2026-02-04',13800,0,'国際線タイムセール','2月上旬・深夜便最安'],['2026-06-10',14600,0,'梅雨セール','6月中旬・水曜深夜'],['2026-01-21',15200,0,'冬セール','1月中旬・冬閑散期'],['2026-06-16',23800,2,'早期割引（金浦着）','6月中旬・昼便FSC']]),
+    r('HND-TPE','HND','TSA','台北（松山・桃園）','台北松山空港 / 桃園国際空港','海外・東アジア','international',220,34000,'2月・6月のタイガーエア台湾/Peach早朝便（諸税込 15,900円〜）',
+      [['タイガーエア台湾','IT217','05:25','08:15','第3ターミナル',0.64,'tigerlight（桃園着・早朝）'],['Peach','MM859','05:55','08:55','第3ターミナル',0.68,'ミニマム（桃園着・早朝）'],['エバー航空','BR191','12:15','15:05','第3ターミナル',1.08,'Basic（松山着）'],['JAL','JL097','08:55','11:45','第3ターミナル',1.12,'Special（松山着）']],
+      [['2026-06-09',15900,0,'タイガーセール','6月上旬・早朝最安'],['2026-02-03',16800,1,'国際線セール','2月上旬・冬オフ'],['2026-05-19',17500,0,'GW明けセール','5月中旬・早朝便'],['2026-06-17',28900,2,'早期割（松山着）','6月中旬・昼便FSC']]),
+    r('HND-SHA','HND','PVG','上海（浦東・虹橋）','上海浦東国際空港 / 虹橋国際空港','海外・東アジア','international',190,27800,'1月〜2月・6月の春秋航空/Peach深夜便（諸税込 13,900円〜）',
+      [['春秋航空','9C8516','01:30','03:50','第3ターミナル',0.62,'スプリング（浦東着・深夜）'],['Peach','MM899','02:05','04:20','第3ターミナル',0.65,'ミニマム（浦東着・深夜）'],['中国東方航空','MU538','14:30','16:40','第3ターミナル',0.96,'Economy（虹橋着）'],['ANA','NH967','10:05','12:25','第2ターミナル',1.15,'Economy Value（虹橋着）']],
+      [['2026-02-04',13900,0,'春秋タイムセール','2月上旬・深夜最安'],['2026-06-10',14800,1,'Peach国際線セール','6月中旬・深夜便'],['2026-05-19',19800,2,'GW明け特割','5月中旬・昼便FSC']]),
+    r('HND-PEK','HND','PEK','北京（首都・大興）','北京首都国際空港 / 大興国際空港','海外・東アジア','international',245,35500,'1月〜2月・6月の中国国際航空/中国南方航空（諸税込 21,800円〜）',
+      [['中国国際航空','CA184','08:30','11:30','第3ターミナル',0.88,'Economy（首都着）'],['中国南方航空','CZ648','10:45','13:55','第3ターミナル',0.86,'Economy（大興着）'],['ANA','NH961','09:10','12:15','第2ターミナル',1.12,'Economy Value'],['JAL','JL021','08:55','12:00','第3ターミナル',1.13,'Special Saver']],
+      [['2026-02-03',21800,1,'冬セール（大興着）','2月上旬・最安値'],['2026-06-10',23200,0,'梅雨早割','6月中旬・午前便'],['2026-11-11',29800,2,'ANAアジアセール','11月中旬・平日']]),
+    r('HND-CAN','HND','CAN','広州','広州白雲国際空港','海外・東アジア','international',285,38500,'2月・6月・11月の中国南方航空/ANA（諸税込 24,500円〜）',
+      [['中国南方航空','CZ386','15:05','19:00','第3ターミナル',0.88,'Economy（23kg×2込）'],['ANA','NH923','09:10','13:05','第2ターミナル',1.12,'Economy Value']],
+      [['2026-06-10',24500,0,'中国南方航空特割','6月中旬・最安値'],['2026-02-04',25900,0,'冬オフセール','2月上旬・午後便'],['2026-11-11',32800,1,'ANAタイムセール','11月中旬・平日']]),
+    r('HND-HKG','HND','HKG','香港','香港国際空港','海外・東アジア','international',270,36500,'2月・6月・11月の香港エクスプレス深夜便（諸税込 16,800円〜）',
+      [['香港エクスプレス','UO625','01:55','05:45','第3ターミナル',0.60,'ウルトラライト（深夜）'],['香港エクスプレス','UO629','06:35','10:30','第3ターミナル',0.66,'ウルトラライト（早朝）'],['キャセイパシフィック','CX543','10:35','14:30','第3ターミナル',1.10,'Economy Light'],['ANA','NH859','08:50','12:40','第2ターミナル',1.15,'Economy Value']],
+      [['2026-06-10',16800,0,'フラッシュセール','6月中旬・深夜最安'],['2026-02-05',17900,1,'ウルトラライトセール','2月上旬・早朝便'],['2026-11-12',18600,0,'オータムセール','11月中旬・深夜便'],['2026-06-16',31200,2,'サマー早割','6月中旬・昼便FSC']]),
 
-    // ===== 成田発（NRT）国際線 5路線 =====
-    {
-      id: 'NRT-ICN',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'ICN',
-      destCity: 'ソウル（仁川）',
-      destAirport: '仁川国際空港',
-      region: '海外・東アジア',
-      category: 'international',
-      flightDurationMin: 160,
-      baseMedian: 18500,
-      bestSeasonSummary: '1月〜2月・6月のZIPAIR/韓国LCCセール（諸税込 9,800円〜）',
-      flights: [
-        { airline: 'ZIPAIR', flightNo: 'ZG41', depTime: '08:55', arrTime: '11:30', terminal: '第1ターミナル', factor: 0.86, fareName: 'Standard（燃油0円）' },
-        { airline: 'チェジュ航空', flightNo: '7C1101', depTime: '11:35', arrTime: '14:20', terminal: '第3ターミナル', factor: 0.84, fareName: 'FLY' },
-        { airline: 'ジンエアー', flightNo: 'LJ202', depTime: '10:50', arrTime: '13:35', terminal: '第1ターミナル', factor: 0.90, fareName: 'Super Low（15kg込）' },
-        { airline: 'チェジュ航空', flightNo: '7C1105', depTime: '18:30', arrTime: '21:15', terminal: '第3ターミナル', factor: 0.82, fareName: 'FLY（夕方便）' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-10', price: 9800, airline: 'チェジュ航空', flightNo: '7C1105', depTime: '18:30', arrTime: '21:15', terminal: '第3ターミナル', fareType: 'JJIMセール', seasonNote: '6月中旬・最安値' },
-        { date: '2026-01-21', price: 10500, airline: 'ZIPAIR', flightNo: 'ZG41', depTime: '08:55', arrTime: '11:30', terminal: '第1ターミナル', fareType: 'ZIPAIRセール', seasonNote: '1月中旬・冬閑散期' },
-        { date: '2026-02-04', price: 11200, airline: 'ジンエアー', flightNo: 'LJ202', depTime: '10:50', arrTime: '13:35', terminal: '第1ターミナル', fareType: 'ジンマーケット（15kg込）', seasonNote: '2月上旬・実質お得' },
-        { date: '2026-05-19', price: 11800, airline: 'ZIPAIR', flightNo: 'ZG41', depTime: '08:55', arrTime: '11:30', terminal: '第1ターミナル', fareType: 'Standard底値', seasonNote: '5月中旬・GW明け' }
-      ]
-    },
-    {
-      id: 'NRT-TPE',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'TPE',
-      destCity: '台北（桃園）',
-      destAirport: '桃園国際空港',
-      region: '海外・東アジア',
-      category: 'international',
-      flightDurationMin: 230,
-      baseMedian: 22000,
-      bestSeasonSummary: '2月・6月のタイガーエア/スクート/Peachセール（諸税込 11,800円〜）',
-      flights: [
-        { airline: 'Peach', flightNo: 'MM623', depTime: '07:55', arrTime: '11:00', terminal: '第1ターミナル', factor: 0.88, fareName: 'ミニマム' },
-        { airline: 'スクート', flightNo: 'TR899', depTime: '11:45', arrTime: '14:40', terminal: '第1ターミナル', factor: 0.87, fareName: 'Fly（10kg持込可）' },
-        { airline: 'タイガーエア台湾', flightNo: 'IT201', depTime: '13:00', arrTime: '15:55', terminal: '第2ターミナル', factor: 0.85, fareName: 'tigerlight' },
-        { airline: 'ジェットスター', flightNo: 'GK013', depTime: '22:00', arrTime: '01:00', terminal: '第3ターミナル', factor: 0.82, fareName: 'Starter（夜便）' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-09', price: 11800, airline: 'タイガーエア台湾', flightNo: 'IT201', depTime: '13:00', arrTime: '15:55', terminal: '第2ターミナル', fareType: 'タイガーセール', seasonNote: '6月上旬・昼便最安' },
-        { date: '2026-02-03', price: 12400, airline: 'スクート', flightNo: 'TR899', depTime: '11:45', arrTime: '14:40', terminal: '第1ターミナル', fareType: 'スクート火曜セール', seasonNote: '2月上旬・B787大型機' },
-        { date: '2026-01-20', price: 12900, airline: 'ジェットスター', flightNo: 'GK013', depTime: '22:00', arrTime: '01:00', terminal: '第3ターミナル', fareType: 'スーパースターセール', seasonNote: '1月中旬・夜便' },
-        { date: '2026-05-20', price: 13500, airline: 'Peach', flightNo: 'MM623', depTime: '07:55', arrTime: '11:00', terminal: '第1ターミナル', fareType: 'Peach国際線セール', seasonNote: '5月中旬・GW明け' }
-      ]
-    },
-    {
-      id: 'NRT-BKK',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'BKK',
-      destCity: 'バンコク',
-      destAirport: 'スワンナプーム / ドンムアン空港',
-      region: '海外・東南アジア',
-      category: 'international',
-      flightDurationMin: 400,
-      baseMedian: 34500,
-      bestSeasonSummary: '6月・9月〜10月のZIPAIR/タイ・エアアジアX（諸税込 18,900円〜）',
-      flights: [
-        { airline: 'タイ・エアアジアX', flightNo: 'XJ601', depTime: '09:15', arrTime: '14:05', terminal: '第2ターミナル', factor: 0.86, fareName: 'エコノミー（ドンムアン着）' },
-        { airline: 'ZIPAIR', flightNo: 'ZG51', depTime: '17:00', arrTime: '21:55', terminal: '第1ターミナル', factor: 0.89, fareName: 'Standard（燃油0円）' },
-        { airline: 'タイ・エアアジアX', flightNo: 'XJ607', depTime: '20:15', arrTime: '01:05', terminal: '第2ターミナル', factor: 0.83, fareName: 'エコノミー（夜便）' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-11', price: 18900, airline: 'ZIPAIR', flightNo: 'ZG51', depTime: '17:00', arrTime: '21:55', terminal: '第1ターミナル', fareType: 'ZIPAIRバンコクセール', seasonNote: '6月中旬・最安値' },
-        { date: '2026-09-15', price: 19600, airline: 'タイ・エアアジアX', flightNo: 'XJ607', depTime: '20:15', arrTime: '01:05', terminal: '第2ターミナル', fareType: 'BIGセール', seasonNote: '9月中旬・雨季底値' },
-        { date: '2026-05-26', price: 21400, airline: 'タイ・エアアジアX', flightNo: 'XJ601', depTime: '09:15', arrTime: '14:05', terminal: '第2ターミナル', fareType: 'GW明けセール', seasonNote: '5月下旬・午前便' }
-      ]
-    },
-    {
-      id: 'NRT-SIN',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'SIN',
-      destCity: 'シンガポール',
-      destAirport: 'チャンギ国際空港',
-      region: '海外・東南アジア',
-      category: 'international',
-      flightDurationMin: 435,
-      baseMedian: 36000,
-      bestSeasonSummary: '2月・6月・11月のZIPAIR/スクートセール（諸税込 19,800円〜）',
-      flights: [
-        { airline: 'スクート', flightNo: 'TR899', depTime: '11:45', arrTime: '20:20', terminal: '第1ターミナル', factor: 0.86, fareName: 'Fly（台北経由）' },
-        { airline: 'ZIPAIR', flightNo: 'ZG53', depTime: '16:25', arrTime: '22:45', terminal: '第1ターミナル', factor: 0.88, fareName: 'Standard（直行・燃油0円）' },
-        { airline: 'シンガポール航空', flightNo: 'SQ637', depTime: '11:10', arrTime: '17:25', terminal: '第1ターミナル', factor: 1.18, fareName: 'Economy Lite（直行）' }
-      ],
-      saleHighlights: [
-        { date: '2026-06-16', price: 19800, airline: 'ZIPAIR', flightNo: 'ZG53', depTime: '16:25', arrTime: '22:45', terminal: '第1ターミナル', fareType: 'ZIPAIRシンガポールセール', seasonNote: '6月中旬・直行最安' },
-        { date: '2026-02-04', price: 20600, airline: 'スクート', flightNo: 'TR899', depTime: '11:45', arrTime: '20:20', terminal: '第1ターミナル', fareType: '火曜セール（10kg持込）', seasonNote: '2月上旬・冬オフ' },
-        { date: '2026-11-11', price: 22200, airline: 'ZIPAIR', flightNo: 'ZG53', depTime: '16:25', arrTime: '22:45', terminal: '第1ターミナル', fareType: 'Standard底値', seasonNote: '11月中旬・平日' }
-      ]
-    },
-    {
-      id: 'NRT-HNL',
-      origin: 'NRT',
-      originName: '成田空港',
-      destCode: 'HNL',
-      destCity: 'ホノルル（ハワイ）',
-      destAirport: 'ダニエル・K・イノウエ国際空港',
-      region: '海外・ハワイ',
-      category: 'international',
-      flightDurationMin: 445,
-      baseMedian: 58000,
-      bestSeasonSummary: '1月下旬〜2月・5月中旬・11月のZIPAIR（燃油0円・諸税込 32,800円〜）',
-      flights: [
-        { airline: 'ZIPAIR', flightNo: 'ZG02', depTime: '19:15', arrTime: '07:45', terminal: '第1ターミナル', factor: 0.78, fareName: 'Standard（燃油0円）' },
-        { airline: 'ハワイアン航空', flightNo: 'HA822', depTime: '19:55', arrTime: '08:25', terminal: '第2ターミナル', factor: 1.06, fareName: 'Main Cabin' },
-        { airline: 'ANA', flightNo: 'NH184', depTime: '20:10', arrTime: '08:45', terminal: '第1ターミナル', factor: 1.12, fareName: 'FLYING HONU（A380）' }
-      ],
-      saleHighlights: [
-        { date: '2026-01-21', price: 32800, airline: 'ZIPAIR', flightNo: 'ZG02', depTime: '19:15', arrTime: '07:45', terminal: '第1ターミナル', fareType: 'ZIPAIRハワイセール', seasonNote: '1月中旬・最安値' },
-        { date: '2026-05-19', price: 34500, airline: 'ZIPAIR', flightNo: 'ZG02', depTime: '19:15', arrTime: '07:45', terminal: '第1ターミナル', fareType: 'GW明けセール', seasonNote: '5月中旬・火曜便' },
-        { date: '2026-11-10', price: 36200, airline: 'ZIPAIR', flightNo: 'ZG02', depTime: '19:15', arrTime: '07:45', terminal: '第1ターミナル', fareType: 'Standard底値', seasonNote: '11月上旬・平日' },
-        { date: '2026-02-05', price: 49800, airline: 'ハワイアン航空', flightNo: 'HA822', depTime: '19:55', arrTime: '08:25', terminal: '第2ターミナル', fareType: 'ハワイセール（手荷物2個込）', seasonNote: '2月上旬・FSC最安' }
-      ]
-    }
+    // --- 東南アジア・南アジア (8) ---
+    r('HND-MNL','HND','MNL','マニラ','ニノイ・アキノ国際空港','海外・東南アジア','international',285,42500,'6月・9月・11月のフィリピン航空/ANA（諸税込 24,800円〜）',
+      [['フィリピン航空','PR423','01:30','05:15','第3ターミナル',0.85,'Economy Saver（深夜）'],['フィリピン航空','PR421','15:20','19:10','第3ターミナル',0.94,'Economy Saver'],['ANA','NH869','09:35','13:30','第2ターミナル',1.07,'Economy Value'],['JAL','JL077','01:55','05:40','第3ターミナル',1.04,'Special Saver']],
+      [['2026-06-11',24800,0,'マニラ特別セール','6月中旬・深夜最安'],['2026-09-16',26900,1,'オータムプロモ','9月中旬・午後便'],['2026-11-11',29800,2,'ANAアジアセール','11月中旬・平日']]),
+    r('HND-BKK','HND','BKK','バンコク','スワンナプーム国際空港','海外・東南アジア','international',390,56000,'6月・9月〜10月のタイ国際航空深夜便（諸税込 31,800円〜）',
+      [['タイ国際航空','TG661','00:20','05:05','第3ターミナル',0.85,'Economy Saver（深夜）'],['タイ国際航空','TG683','10:35','15:25','第3ターミナル',0.94,'Economy Saver'],['ANA','NH847','11:05','15:55','第2ターミナル',1.08,'Economy Value'],['JAL','JL033','00:05','04:55','第3ターミナル',1.04,'Special Saver']],
+      [['2026-06-11',31800,0,'タイ雨季プロモーション','6月中旬・深夜最安'],['2026-09-16',33400,1,'オータムセール','9月中旬・昼便最安'],['2026-05-20',35800,3,'JAL国際線タイムセール','5月中旬・GW明け']]),
+    r('HND-HAN','HND','HAN','ハノイ','ノイバイ国際空港','海外・東南アジア','international',350,49500,'6月・9月・11月のベトナム航空/ANA（諸税込 29,800円〜）',
+      [['ベトナム航空','VN385','16:35','20:25','第3ターミナル',0.90,'Economy Lite'],['ANA','NH897','08:55','12:45','第2ターミナル',1.08,'Economy Value']],
+      [['2026-06-10',29800,0,'ベトナム航空早割','6月中旬・最安値'],['2026-09-15',31500,0,'オータムセール','9月中旬・夕方便'],['2026-11-11',35800,1,'ANAアジアセール','11月中旬・午前便']]),
+    r('HND-SGN','HND','SGN','ホーチミン','タンソンニャット国際空港','海外・東南アジア','international',385,53000,'6月・9月・11月のANA/JAL深夜便（諸税込 32,800円〜）',
+      [['ANA','NH891','16:50','21:15','第2ターミナル',1.02,'Economy Value'],['JAL','JL079','01:25','05:45','第3ターミナル',0.96,'Special Saver（深夜）']],
+      [['2026-06-11',32800,1,'JAL国際線セール','6月中旬・深夜最安'],['2026-09-16',34800,0,'ANAアジアセール','9月中旬・夕方便'],['2026-11-10',36500,1,'秋オフセール','11月上旬・平日']]),
+    r('HND-SIN','HND','SIN','シンガポール','チャンギ国際空港','海外・東南アジア','international',430,58500,'2月・6月・11月のSQワンダーラストセール（諸税込 34,800円〜）',
+      [['シンガポール航空','SQ635','22:55','05:05','第3ターミナル',0.91,'Economy Lite（夜便）'],['シンガポール航空','SQ631','09:15','15:20','第3ターミナル',0.94,'Economy Lite'],['ANA','NH841','10:55','17:05','第2ターミナル',1.07,'Economy Value'],['JAL','JL037','10:50','17:10','第3ターミナル',1.08,'Special Saver']],
+      [['2026-06-10',34800,0,'SQワンダーラストセール','6月中旬・夜便最安'],['2026-02-04',36900,1,'ウィンターセール','2月上旬・午前便'],['2026-11-11',39800,2,'ANAアジアセール','11月中旬・平日']]),
+    r('HND-KUL','HND','KUL','クアラルンプール','クアラルンプール国際空港','海外・東南アジア','international',440,48000,'2月・6月・10月のエアアジアX羽田深夜便（諸税込 21,900円〜）',
+      [['エアアジアX','D7523','23:50','06:15','第3ターミナル',0.64,'エコノミー（深夜便）'],['ANA','NH885','23:30','06:00','第2ターミナル',1.15,'Economy Value（深夜便）']],
+      [['2026-06-10',21900,0,'BIGセール（羽田深夜）','6月中旬・最安値'],['2026-02-04',23500,0,'冬セール','2月上旬・夜便'],['2026-10-14',38500,1,'ANAアジアセール','10月中旬・FSC最安']]),
+    r('HND-CGK','HND','CGK','ジャカルタ','スカルノ・ハッタ国際空港','海外・東南アジア','international',455,61000,'2月・6月・11月のガルーダ/ANA/JAL（諸税込 38,500円〜）',
+      [['ガルーダ・インドネシア航空','GA875','11:45','17:35','第3ターミナル',0.93,'Economy Promo'],['ANA','NH855','10:15','16:00','第2ターミナル',1.05,'Economy Value'],['JAL','JL072','10:50','16:40','第3ターミナル',1.06,'Special Saver']],
+      [['2026-06-10',38500,0,'ガルーダ特別運賃','6月中旬・最安値'],['2026-02-04',41200,1,'ANAアジアセール','2月上旬・午前便'],['2026-11-11',43800,2,'JAL国際線セール','11月中旬・平日']]),
+    r('HND-DEL','HND','DEL','デリー','インディラ・ガンディー国際空港','海外・南アジア','international',530,72000,'5月〜6月・9月・11月のエア・インディア/ANA/JAL（諸税込 44,800円〜）',
+      [['エア・インディア','AI357','11:50','17:25','第3ターミナル',0.86,'Economy Value'],['ANA','NH837','10:15','16:05','第2ターミナル',1.08,'Economy Value'],['JAL','JL039','10:50','16:45','第3ターミナル',1.09,'Special Saver']],
+      [['2026-06-11',44800,0,'エア・インディア特割','6月中旬・最安値'],['2026-09-16',47500,0,'オータムセール','9月中旬・昼便'],['2026-11-11',54800,1,'ANA南アジアセール','11月中旬・平日']]),
+
+    // --- ヨーロッパ (10) ---
+    r('HND-LHR','HND','LHR','ロンドン','ロンドン・ヒースロー空港','海外・ヨーロッパ','international',860,132000,'1月〜2月・11月の欧州オフシーズン（諸税込 84,500円〜）',
+      [['ブリティッシュ・エアウェイズ','BA008','09:45','15:55','第3ターミナル',0.93,'Economy Basic'],['ANA','NH211','11:20','17:20','第2ターミナル',1.04,'Economy Value'],['JAL','JL043','09:50','15:50','第3ターミナル',1.03,'Special Saver']],
+      [['2026-02-03',84500,0,'BAロンドンセール','2月上旬・最安値'],['2026-01-20',89800,2,'JAL欧州タイムセール','1月中旬・冬閑散期'],['2026-11-10',92400,1,'ANA欧州タイムセール','11月上旬・平日']]),
+    r('HND-CDG','HND','CDG','パリ','シャルル・ド・ゴール国際空港','海外・ヨーロッパ','international',865,129000,'1月〜2月・11月のエールフランス/ANA（諸税込 81,800円〜）',
+      [['エールフランス','AF293','22:55','06:00','第3ターミナル',0.90,'Economy Light（夜便）'],['エールフランス','AF279','10:35','17:35','第3ターミナル',0.92,'Economy Light'],['ANA','NH215','10:20','17:25','第2ターミナル',1.05,'Economy Value'],['JAL','JL045','10:20','17:20','第3ターミナル',1.06,'Special Saver']],
+      [['2026-02-04',81800,0,'AFウィンターセール','2月上旬・夜便最安'],['2026-01-21',85600,1,'パリ早割','1月中旬・午前便'],['2026-11-11',89400,2,'ANA欧州セール','11月中旬・平日']]),
+    r('HND-FRA','HND','FRA','フランクフルト','フランクフルト国際空港','海外・ヨーロッパ','international',855,128000,'1月〜2月・11月のルフトハンザ/ANA/JAL（諸税込 82,500円〜）',
+      [['ルフトハンザドイツ航空','LH717','12:35','19:35','第3ターミナル',0.91,'Economy Light'],['ANA','NH203','22:45','05:50','第2ターミナル',0.98,'Economy Value（夜便）'],['ANA','NH223','11:45','18:45','第2ターミナル',1.03,'Economy Value'],['JAL','JL407','10:45','17:45','第3ターミナル',1.04,'Special Saver']],
+      [['2026-02-04',82500,0,'ルフトハンザ冬セール','2月上旬・最安値'],['2026-01-21',86900,1,'ANA欧州タイムセール','1月中旬・夜便'],['2026-11-11',89800,3,'JAL欧州タイムセール','11月中旬・平日']]),
+    r('HND-MUC','HND','MUC','ミュンヘン','ミュンヘン国際空港','海外・ヨーロッパ','international',850,129000,'1月〜2月・11月のルフトハンザ/ANA（諸税込 83,800円〜）',
+      [['ルフトハンザドイツ航空','LH715','12:45','19:30','第3ターミナル',0.92,'Economy Light'],['ANA','NH217','22:55','05:45','第2ターミナル',1.02,'Economy Value（夜便）']],
+      [['2026-02-03',83800,0,'ルフトハンザ冬セール','2月上旬・最安値'],['2026-01-20',88200,1,'ANA欧州セール','1月中旬・夜便'],['2026-11-10',91500,0,'オータム特割','11月上旬・昼便']]),
+    r('HND-FCO','HND','FCO','ローマ','フィウミチーノ国際空港','海外・ヨーロッパ','international',870,124000,'1月〜2月・11月のITAエアウェイズ直行便セール（諸税込 78,900円〜）',
+      [['ITAエアウェイズ','AZ793','12:30','19:50','第3ターミナル',0.94,'Economy Light（直行便）']],
+      [['2026-02-04',78900,0,'ITAローマ冬セール','2月上旬・最安値'],['2026-01-21',82400,0,'イタリア早割','1月中旬・冬閑散期'],['2026-11-11',85600,0,'オータムセール','11月中旬・平日']]),
+    r('HND-MXP','HND','MXP','ミラノ','ミラノ・マルペンサ国際空港','海外・ヨーロッパ','international',865,127000,'1月〜2月・11月のANAミラノ直行便（諸税込 84,800円〜）',
+      [['ANA','NH207','01:05','08:30','第2ターミナル',0.96,'Economy Value（深夜便）']],
+      [['2026-02-03',84800,0,'ANA欧州タイムセール','2月上旬・深夜最安'],['2026-01-20',88500,0,'冬オフ早割','1月中旬・深夜便'],['2026-11-10',91200,0,'秋セール','11月上旬・平日']]),
+    r('HND-VIE','HND','VIE','ウィーン','ウィーン国際空港','海外・ヨーロッパ','international',835,126000,'1月〜2月・11月のANAウィーン直行便（諸税込 83,500円〜）',
+      [['ANA','NH205','22:45','06:00','第2ターミナル',0.96,'Economy Value（夜便）']],
+      [['2026-02-04',83500,0,'ANA中欧セール','2月上旬・最安値'],['2026-01-21',87400,0,'冬オフ早割','1月中旬・夜便'],['2026-11-11',89900,0,'秋セール','11月中旬・平日']]),
+    r('HND-HEL','HND','HEL','ヘルシンキ','ヘルシンキ・ヴァンター国際空港','海外・ヨーロッパ','international',795,121000,'1月〜2月・11月のフィンエアー/JAL（諸税込 77,800円〜）',
+      [['フィンエアー','AY062','21:50','04:40','第3ターミナル',0.92,'Economy Light（夜便）'],['JAL','JL047','09:15','15:55','第3ターミナル',1.06,'Special Saver']],
+      [['2026-02-04',77800,0,'フィンエアー北欧セール','2月上旬・最安値'],['2026-01-21',81500,0,'オーロラ特割','1月中旬・夜便'],['2026-11-11',86800,1,'JAL欧州セール','11月中旬・午前便']]),
+    r('HND-ARN','HND','ARN','ストックホルム','ストックホルム・アーランダ空港','海外・ヨーロッパ','international',815,125000,'1月〜2月・11月のANA北欧直行便（諸税込 82,900円〜）',
+      [['ANA','NH221','00:30','07:10','第2ターミナル',0.96,'Economy Value（深夜便）']],
+      [['2026-02-03',82900,0,'ANA北欧タイムセール','2月上旬・深夜最安'],['2026-01-20',86500,0,'冬オフ早割','1月中旬・深夜便'],['2026-11-10',89500,0,'秋セール','11月上旬・平日']]),
+    r('HND-IST','HND','IST','イスタンブール','イスタンブール国際空港','海外・ヨーロッパ','international',775,112000,'1月〜2月・6月・11月のターキッシュ/ANA（諸税込 71,800円〜）',
+      [['ターキッシュエアラインズ','TK199','22:05','05:15','第3ターミナル',0.90,'EcoFly（夜便）'],['ANA','NH219','08:15','15:55','第2ターミナル',1.06,'Economy Value']],
+      [['2026-02-04',71800,0,'TKウィンターセール','2月上旬・最安値'],['2026-06-10',75400,0,'サマー前プロモ','6月中旬・夜便'],['2026-11-11',82800,1,'ANAタイムセール','11月中旬・午前便']]),
+
+    // --- 北米・ハワイ・グアム (13) ---
+    r('HND-HNL','HND','HNL','ホノルル（ハワイ）','ダニエル・K・イノウエ国際空港','海外・ハワイ','international',440,74000,'1月下旬〜2月・5月中旬・11月のハワイセール（諸税込 46,800円〜）',
+      [['ハワイアン航空','HA864','20:15','08:40','第3ターミナル',0.90,'Main Cabin'],['ANA','NH186','21:55','10:25','第2ターミナル',1.04,'Economy Value'],['JAL','JL074','21:00','09:30','第3ターミナル',1.05,'Special Saver']],
+      [['2026-02-03',46800,0,'ハワイウィンターセール','2月上旬・最安値'],['2026-05-19',49500,1,'ANAホノルルセール','5月中旬・GW明け'],['2026-11-10',51200,2,'JALハワイスペシャル','11月上旬・平日']]),
+    r('HND-GUM','HND','GUM','グアム','グアム国際空港','海外・グアム/ビーチ','international',225,44500,'1月〜2月・5月中旬・6月のユナイテッド深夜便（諸税込 26,800円〜）',
+      [['ユナイテッド航空','UA848','23:55','04:45','第3ターミナル',0.94,'Basic Economy（深夜便）']],
+      [['2026-06-10',26800,0,'グアム夏前セール','6月中旬・最安値'],['2026-01-21',28400,0,'冬オフ特割','1月中旬・深夜便'],['2026-05-19',29800,0,'GW明けセール','5月中旬・夜便']]),
+    r('HND-LAX','HND','LAX','ロサンゼルス','ロサンゼルス国際空港','海外・北米','international',615,108000,'1月下旬〜2月・11月の平日直行便（諸税込 68,500円〜）',
+      [['ユナイテッド航空','UA038','18:25','12:25','第3ターミナル',0.90,'Basic Economy'],['デルタ航空','DL008','16:15','10:25','第3ターミナル',0.93,'Basic Economy'],['ANA','NH106','22:55','17:00','第2ターミナル',1.03,'Economy Value'],['JAL','JL016','17:00','11:10','第3ターミナル',1.05,'Special Saver']],
+      [['2026-02-04',68500,0,'ウィンターセール','2月上旬・最安値'],['2026-01-21',72400,2,'北米タイムセール','1月中旬・冬閑散期'],['2026-11-11',74900,3,'JAL国際線セール','11月中旬・平日']]),
+    r('HND-SFO','HND','SFO','サンフランシスコ','サンフランシスコ国際空港','海外・北米','international',585,109000,'1月下旬〜2月・11月のユナイテッド/ANA/JAL（諸税込 69,800円〜）',
+      [['ユナイテッド航空','UA876','16:25','10:05','第3ターミナル',0.91,'Basic Economy'],['ANA','NH108','22:55','16:35','第2ターミナル',1.02,'Economy Value（夜便）'],['JAL','JL002','19:45','13:25','第3ターミナル',1.04,'Special Saver']],
+      [['2026-02-04',69800,0,'UA西海岸セール','2月上旬・最安値'],['2026-01-21',73500,1,'ANA北米タイムセール','1月中旬・夜便'],['2026-11-11',75800,2,'JAL北米セール','11月中旬・平日']]),
+    r('HND-SEA','HND','SEA','シアトル','シアトル・タコマ国際空港','海外・北米','international',565,105000,'1月〜2月・11月のデルタ/ANA（諸税込 67,800円〜）',
+      [['デルタ航空','DL166','16:25','09:40','第3ターミナル',0.92,'Basic Economy'],['ANA','NH118','21:00','14:15','第2ターミナル',1.04,'Economy Value']],
+      [['2026-02-03',67800,0,'デルタ冬セール','2月上旬・最安値'],['2026-01-20',71900,1,'ANA北米セール','1月中旬・夜便'],['2026-11-10',74200,0,'秋セール','11月上旬・平日']]),
+    r('HND-ORD','HND','ORD','シカゴ','オヘア国際空港','海外・北米','international',715,122000,'1月〜2月・11月のユナイテッド/ANA/JAL（諸税込 78,500円〜）',
+      [['ユナイテッド航空','UA882','17:15','15:05','第3ターミナル',0.91,'Basic Economy'],['ANA','NH112','10:50','08:40','第2ターミナル',1.03,'Economy Value'],['JAL','JL010','11:30','09:15','第3ターミナル',1.04,'Special Saver']],
+      [['2026-02-04',78500,0,'UA北米セール','2月上旬・最安値'],['2026-01-21',83200,1,'ANA北米セール','1月中旬・午前便'],['2026-11-11',85800,2,'JAL国際線セール','11月中旬・平日']]),
+    r('HND-JFK','HND','JFK','ニューヨーク','ジョン・F・ケネディ国際空港','海外・北米','international',810,128000,'1月下旬〜2月・11月の北米セール（諸税込 82,000円〜）',
+      [['ユナイテッド航空','UA130','15:50','15:30','第3ターミナル',0.92,'Basic Economy（EWR着）'],['ANA','NH110','10:50','10:45','第2ターミナル',0.98,'Economy Value'],['JAL','JL006','11:05','11:00','第3ターミナル',1.02,'Special Saver']],
+      [['2026-02-04',82000,0,'NYウィンターセール','2月上旬・最安値'],['2026-01-21',88500,1,'北米タイムセール','1月中旬・冬閑散期'],['2026-11-11',91200,2,'JAL国際線セール','11月中旬・平日']]),
+    r('HND-DFW','HND','DFW','ダラス','ダラス・フォートワース国際空港','海外・北米','international',710,121000,'1月〜2月・11月のアメリカン航空/JAL（諸税込 77,800円〜）',
+      [['アメリカン航空','AA176','19:30','17:15','第3ターミナル',0.92,'Basic Economy'],['JAL','JL012','10:55','08:40','第3ターミナル',1.05,'Special Saver']],
+      [['2026-02-03',77800,0,'AA米国冬セール','2月上旬・最安値'],['2026-01-20',83900,1,'JAL北米セール','1月中旬・午前便']]),
+    r('HND-IAH','HND','IAH','ヒューストン','ジョージ・ブッシュ・インターコンチネンタル空港','海外・北米','international',730,123000,'1月〜2月・11月のANA直行便（諸税込 82,500円〜）',
+      [['ANA','NH114','10:20','08:25','第2ターミナル',0.98,'Economy Value']],
+      [['2026-02-04',82500,0,'ANA北米タイムセール','2月上旬・最安値'],['2026-01-21',85900,0,'冬オフ早割','1月中旬・午前便']]),
+    r('HND-IAD','HND','IAD','ワシントンD.C.','ワシントン・ダレス国際空港','海外・北米','international',775,127000,'1月〜2月・11月のユナイテッド/ANA（諸税込 81,500円〜）',
+      [['ユナイテッド航空','UA804','16:40','16:15','第3ターミナル',0.92,'Basic Economy'],['ANA','NH102','10:55','10:30','第2ターミナル',1.04,'Economy Value']],
+      [['2026-02-04',81500,0,'UA東海岸セール','2月上旬・最安値'],['2026-01-21',87200,1,'ANA北米セール','1月中旬・午前便']]),
+    r('HND-ATL','HND','ATL','アトランタ','ハーツフィールド・ジャクソン国際空港','海外・北米','international',765,125000,'1月〜2月・11月のデルタ航空直行便（諸税込 80,800円〜）',
+      [['デルタ航空','DL296','16:05','15:35','第3ターミナル',0.95,'Basic Economy']],
+      [['2026-02-03',80800,0,'デルタ北米セール','2月上旬・最安値'],['2026-01-20',84500,0,'冬オフ早割','1月中旬・夕方便']]),
+    r('HND-YVR','HND','YVR','バンクーバー','バンクーバー国際空港','海外・北米','international',540,104000,'1月〜2月・11月のANA直行便（諸税込 69,800円〜）',
+      [['ANA','NH116','21:55','14:55','第2ターミナル',0.97,'Economy Value（夜便）']],
+      [['2026-02-04',69800,0,'ANAカナダセール','2月上旬・最安値'],['2026-01-21',73200,0,'冬オフ早割','1月中旬・夜便']]),
+    r('HND-YYZ','HND','YYZ','トロント','トロント・ピアソン国際空港','海外・北米','international',755,121000,'1月〜2月・11月のエア・カナダ直行便（諸税込 76,800円〜）',
+      [['エア・カナダ','AC002','17:45','16:55','第3ターミナル',0.95,'Economy Standard']],
+      [['2026-02-03',76800,0,'エア・カナダ冬セール','2月上旬・最安値'],['2026-11-10',81500,0,'オータム早割','11月上旬・夕方便']]),
+
+    // --- オセアニア (2) & 中東 (2) ---
+    r('HND-SYD','HND','SYD','シドニー','シドニー国際空港','海外・オセアニア','international',585,92000,'5月〜6月（豪州初冬）・11月のカンタス/ANA（諸税込 58,900円〜）',
+      [['カンタス航空','QF026','22:00','08:40','第3ターミナル',0.92,'Red e-Deal（夜便）'],['ANA','NH879','22:20','09:00','第2ターミナル',1.03,'Economy Value'],['JAL','JL051','19:45','06:25','第3ターミナル',1.04,'Special Saver']],
+      [['2026-06-10',58900,0,'オーストラリアセール','6月中旬・最安値'],['2026-05-19',62500,1,'ANAオセアニアセール','5月中旬・GW明け'],['2026-11-11',64800,2,'JAL国際線セール','11月中旬・平日']]),
+    r('HND-MEL','HND','MEL','メルボルン','メルボルン国際空港','海外・オセアニア','international',620,96000,'5月〜6月・11月のカンタス直行便（諸税込 61,800円〜）',
+      [['カンタス航空','QF080','19:30','06:50','第3ターミナル',0.95,'Red e-Deal（夜便）']],
+      [['2026-06-11',61800,0,'カンタス豪州セール','6月中旬・最安値'],['2026-05-20',64900,0,'GW明け特割','5月中旬・夜便']]),
+    r('HND-DXB','HND','DXB','ドバイ','ドバイ国際空港','海外・中東','international',685,98000,'5月〜6月・9月〜10月のエミレーツ深夜便（諸税込 64,800円〜）',
+      [['エミレーツ航空','EK313','00:05','06:20','第3ターミナル',0.96,'Economy Special（深夜便）']],
+      [['2026-06-11',64800,0,'エミレーツ夏前セール','6月中旬・深夜最安'],['2026-09-16',67500,0,'オータムスペシャル','9月中旬・平日'],['2026-05-20',69900,0,'GW明け特別運賃','5月中旬・深夜便']]),
+    r('HND-DOH','HND','DOH','ドーハ','ハマド国際空港','海外・中東','international',715,102000,'5月〜6月・11月のカタール航空/JAL（諸税込 66,800円〜）',
+      [['カタール航空','QR813','22:50','05:15','第3ターミナル',0.93,'Economy Classic'],['JAL','JL059','22:50','05:15','第3ターミナル',1.02,'Special Saver（夜便）']],
+      [['2026-06-10',66800,0,'カタール航空グローバルセール','6月中旬・最安値'],['2026-11-11',71500,1,'JAL中東・欧州セール','11月中旬・夜便']]),
+
+    // =========================================================================
+    // 成田発（NRT）国際線 54路線
+    // =========================================================================
+    // --- 東アジア (11) ---
+    r('NRT-ICN','NRT','ICN','ソウル（仁川）','仁川国際空港','海外・東アジア','international',160,18500,'1月〜2月・6月のZIPAIR/韓国LCCセール（諸税込 9,800円〜）',
+      [['ZIPAIR','ZG41','08:55','11:30','第1ターミナル',0.86,'Standard（燃油0円）'],['チェジュ航空','7C1101','11:35','14:20','第3ターミナル',0.84,'FLY'],['ジンエアー','LJ202','10:50','13:35','第1ターミナル',0.90,'Super Low（15kg込）'],['チェジュ航空','7C1105','18:30','21:15','第3ターミナル',0.82,'FLY（夕方便）']],
+      [['2026-06-10',9800,3,'JJIMセール','6月中旬・最安値'],['2026-01-21',10500,0,'ZIPAIRセール','1月中旬・冬閑散期'],['2026-02-04',11200,2,'ジンマーケット（15kg込）','2月上旬・実質お得'],['2026-05-19',11800,0,'Standard底値','5月中旬・GW明け']]),
+    r('NRT-PUS','NRT','PUS','釜山','金海国際空港','海外・東アジア','international',140,17800,'1月〜2月・6月のエアプサン/チェジュ航空（諸税込 9,500円〜）',
+      [['エアプサン','BX163','10:55','13:20','第1ターミナル',0.84,'FLY'],['チェジュ航空','7C1151','11:45','14:15','第3ターミナル',0.83,'FLY'],['ジンエアー','LJ262','10:35','13:05','第1ターミナル',0.89,'Super Low（15kg込）'],['大韓航空','KE2132','12:45','15:10','第1ターミナル',1.15,'Standard']],
+      [['2026-06-09',9500,0,'FLY&SALE','6月上旬・最安値'],['2026-01-20',10200,1,'JJIMセール','1月中旬・冬平日'],['2026-02-04',11400,2,'ジンマーケット','2月上旬・15kg込']]),
+    r('NRT-TPE','NRT','TPE','台北（桃園）','桃園国際空港','海外・東アジア','international',230,22000,'2月・6月のタイガーエア/スクート/Peachセール（諸税込 11,800円〜）',
+      [['Peach','MM623','07:55','11:00','第1ターミナル',0.88,'ミニマム'],['スクート','TR899','11:45','14:40','第1ターミナル',0.87,'Fly（10kg持込可）'],['タイガーエア台湾','IT201','13:00','15:55','第2ターミナル',0.85,'tigerlight'],['ジェットスター','GK013','22:00','01:00','第3ターミナル',0.82,'Starter（夜便）']],
+      [['2026-06-09',11800,2,'タイガーセール','6月上旬・昼便最安'],['2026-02-03',12400,1,'スクート火曜セール','2月上旬・B787大型機'],['2026-01-20',12900,3,'スーパースターセール','1月中旬・夜便'],['2026-05-20',13500,0,'Peach国際線セール','5月中旬・GW明け']]),
+    r('NRT-KHH','NRT','KHH','高雄','高雄国際空港','海外・東アジア','international',255,24500,'2月・6月のタイガーエア台湾/チャイナエアライン（諸税込 13,200円〜）',
+      [['タイガーエア台湾','IT281','12:30','15:45','第2ターミナル',0.82,'tigerlight'],['チャイナエアライン','CI103','13:20','16:30','第2ターミナル',1.08,'Economy'],['エバー航空','BR107','12:25','15:35','第1ターミナル',1.10,'Basic']],
+      [['2026-06-10',13200,0,'タイガー台湾南部セール','6月中旬・最安値'],['2026-02-04',14100,0,'冬オフセール','2月上旬・昼便'],['2026-11-11',22800,1,'チャイナエア早割','11月中旬・FSC最安']]),
+    r('NRT-PVG','NRT','PVG','上海（浦東）','上海浦東国際空港','海外・東アジア','international',195,21000,'1月〜2月・6月のスプリング・ジャパン/春秋航空（諸税込 10,800円〜）',
+      [['スプリング・ジャパン','IJ005','13:55','16:20','第3ターミナル',0.84,'ラッキースプリング'],['春秋航空','9C6218','14:45','17:10','第3ターミナル',0.82,'スプリング'],['中国東方航空','MU524','13:50','16:15','第2ターミナル',0.98,'Economy（23kg×2込）']],
+      [['2026-06-10',10800,0,'737セール','6月中旬・最安値'],['2026-02-03',11400,1,'冬セール','2月上旬・午後便'],['2026-05-19',15800,2,'GW明け特割','5月中旬・FSC最安']]),
+    r('NRT-PEK','NRT','PEK','北京（首都）','北京首都国際空港','海外・東アジア','international',255,31500,'1月〜2月・6月の中国国際航空/ANA（諸税込 18,900円〜）',
+      [['中国国際航空','CA926','15:15','18:25','第1ターミナル',0.86,'Economy（23kg×2込）'],['ANA','NH955','17:20','20:30','第1ターミナル',1.12,'Economy Value']],
+      [['2026-02-04',18900,0,'中国国際航空冬特割','2月上旬・最安値'],['2026-06-10',20400,0,'梅雨早割','6月中旬・午後便']]),
+    r('NRT-DLC','NRT','DLC','大連','大連周水子国際空港','海外・東アジア','international',195,26500,'1月〜2月・6月の中国南方航空/ANA/JAL（諸税込 15,800円〜）',
+      [['中国南方航空','CZ628','13:20','15:35','第1ターミナル',0.85,'Economy（23kg×2込）'],['ANA','NH903','10:15','12:30','第1ターミナル',1.08,'Economy Value'],['JAL','JL827','09:25','11:45','第2ターミナル',1.10,'Special Saver']],
+      [['2026-02-03',15800,0,'中国南方航空特割','2月上旬・最安値'],['2026-06-11',17200,0,'夏前セール','6月中旬・昼便']]),
+    r('NRT-TAO','NRT','TAO','青島','青島膠東国際空港','海外・東アジア','international',205,27500,'2月・6月の山東航空/ANA（諸税込 16,400円〜）',
+      [['山東航空','SC4090','14:15','16:40','第1ターミナル',0.86,'Economy'],['ANA','NH927','10:25','12:55','第1ターミナル',1.10,'Economy Value']],
+      [['2026-06-10',16400,0,'山東航空早割','6月中旬・最安値'],['2026-02-04',17600,0,'冬オフ特割','2月上旬・午後便']]),
+    r('NRT-HKG','NRT','HKG','香港','香港国際空港','海外・東アジア','international',280,26500,'2月・6月・11月の香港エクスプレス/グレーターベイ（諸税込 14,500円〜）',
+      [['香港エクスプレス','UO871','14:55','19:00','第2ターミナル',0.82,'ウルトラライト'],['グレーターベイ航空','HB321','16:00','20:05','第2ターミナル',0.85,'Go Go'],['キャセイパシフィック','CX509','09:00','13:05','第2ターミナル',1.16,'Economy Light']],
+      [['2026-06-09',14500,0,'フラッシュセール','6月上旬・最安値'],['2026-02-04',15400,1,'ウィンターセール','2月上旬・夕方便'],['2026-11-11',16200,0,'オータムセール','11月中旬・平日']]),
+    r('NRT-MFM','NRT','MFM','マカオ','マカオ国際空港','海外・東アジア','international',290,28500,'2月・6月・11月のマカオ航空直行便（諸税込 16,900円〜）',
+      [['マカオ航空','NX861','16:00','20:05','第2ターミナル',0.92,'Economy Saver']],
+      [['2026-06-10',16900,0,'マカオ航空セール','6月中旬・最安値'],['2026-02-04',18200,0,'冬オフ特割','2月上旬・夕方便']]),
+    r('NRT-UBN','NRT','UBN','ウランバートル','チンギスハーン国際空港','海外・東アジア','international',345,54000,'1月〜2月・11月のMIATモンゴル航空（諸税込 34,800円〜）',
+      [['MIATモンゴル航空','OM502','14:40','19:25','第2ターミナル',0.94,'Economy Saver']],
+      [['2026-02-03',34800,0,'冬オフ特別運賃','2月上旬・最安値'],['2026-11-10',37900,0,'初冬特割','11月上旬・午後便']]),
+
+    // --- 東南アジア・南アジア (13) ---
+    r('NRT-MNL','NRT','MNL','マニラ','ニノイ・アキノ国際空港','海外・東南アジア','international',295,24500,'2月・6月・9月のセブパシフィック/ZIPAIR（諸税込 12,800円〜）',
+      [['ZIPAIR','ZG95','09:25','13:15','第1ターミナル',0.88,'Standard（燃油0円）'],['セブパシフィック航空','5J5055','13:15','17:20','第2ターミナル',0.80,'GO Basic'],['ジェットスター','GK041','19:40','23:45','第3ターミナル',0.83,'Starter（夜便）'],['フィリピン航空','PR427','14:05','18:05','第2ターミナル',1.12,'Economy Saver']],
+      [['2026-06-10',12800,1,'ペソセール（諸税込）','6月中旬・最安値'],['2026-02-04',14200,0,'ZIPAIRマニラセール','2月上旬・午前便'],['2026-09-15',14900,2,'スーパースターセール','9月中旬・夜便']]),
+    r('NRT-CEB','NRT','CEB','セブ島','マクタン・セブ国際空港','海外・東南アジア','international',310,27500,'2月・6月・9月のセブパシフィック/フィリピン航空/UA（諸税込 13,900円〜）',
+      [['セブパシフィック航空','5J5063','08:55','13:05','第2ターミナル',0.78,'GO Basic（直行）'],['フィリピン航空','PR433','14:40','18:55','第2ターミナル',1.06,'Economy Saver（直行）'],['ユナイテッド航空','UA032','17:30','21:45','第1ターミナル',1.04,'Basic Economy（直行）']],
+      [['2026-06-10',13900,0,'ペソセール（セブ直行）','6月中旬・最安値'],['2026-02-04',15200,0,'セブ冬セール','2月上旬・午前便'],['2026-09-16',22800,1,'フィリピン航空特割','9月中旬・FSC最安'],['2026-11-11',24500,2,'UAセブ直行セール','11月中旬・夕方便']]),
+    r('NRT-BKK','NRT','BKK','バンコク','スワンナプーム / ドンムアン空港','海外・東南アジア','international',400,34500,'6月・9月〜10月のZIPAIR/タイ・エアアジアX（諸税込 18,900円〜）',
+      [['タイ・エアアジアX','XJ601','09:15','14:05','第2ターミナル',0.86,'エコノミー（DMK着）'],['ZIPAIR','ZG51','17:00','21:55','第1ターミナル',0.89,'Standard（燃油0円）'],['タイ・エアアジアX','XJ607','20:15','01:05','第2ターミナル',0.83,'エコノミー（夜便）']],
+      [['2026-06-11',18900,1,'ZIPAIRバンコクセール','6月中旬・最安値'],['2026-09-15',19600,2,'BIGセール','9月中旬・雨季底値'],['2026-05-26',21400,0,'GW明けセール','5月下旬・午前便']]),
+    r('NRT-HAN','NRT','HAN','ハノイ','ノイバイ国際空港','海外・東南アジア','international',360,31500,'6月・9月・11月のベトジェット/ベトナム航空（諸税込 16,800円〜）',
+      [['ベトジェットエア','VJ933','09:30','13:30','第2ターミナル',0.78,'Eco'],['ベトナム航空','VN311','10:00','13:55','第1ターミナル',1.06,'Economy Lite'],['JAL','JL751','18:00','21:55','第2ターミナル',1.15,'Special Saver']],
+      [['2026-06-09',16800,0,'金曜0円セール（諸税込）','6月上旬・最安値'],['2026-09-16',18200,0,'オータムセール','9月中旬・午前便'],['2026-11-10',26500,1,'ベトナム航空早割','11月上旬・FSC最安']]),
+    r('NRT-DAD','NRT','DAD','ダナン','ダナン国際空港','海外・東南アジア','international',365,38500,'5月下旬〜6月・9月〜11月のベトナム航空直行便（諸税込 24,800円〜）',
+      [['ベトナム航空','VN319','10:00','14:05','第1ターミナル',0.95,'Economy Lite（唯一の直行便・23kg込）']],
+      [['2026-06-10',24800,0,'ダナン直行便プロモ','6月中旬・最安値'],['2026-09-16',26200,0,'オータムセール','9月中旬・雨季前'],['2026-11-11',27800,0,'ダナン早割','11月中旬・平日']]),
+    r('NRT-SGN','NRT','SGN','ホーチミン','タンソンニャット国際空港','海外・東南アジア','international',390,33000,'6月・9月〜10月のベトジェットエア0円セール（諸税込 17,900円〜）',
+      [['ベトジェットエア','VJ823','08:55','13:45','第2ターミナル',0.80,'Eco'],['ベトナム航空','VN301','09:30','14:15','第1ターミナル',1.06,'Economy Lite（23kg込）'],['ANA','NH833','19:15','23:55','第1ターミナル',1.15,'Economy Value']],
+      [['2026-06-10',17900,0,'金曜0円セール（諸税込）','6月中旬・最安値'],['2026-09-16',19200,0,'オータムセール','9月中旬・平日'],['2026-05-19',27800,1,'GW明けプロモ','5月中旬・FSC最安']]),
+    r('NRT-SIN','NRT','SIN','シンガポール','チャンギ国際空港','海外・東南アジア','international',435,36000,'2月・6月・11月のZIPAIR/スクートセール（諸税込 19,800円〜）',
+      [['スクート','TR899','11:45','20:20','第1ターミナル',0.86,'Fly（台北経由）'],['ZIPAIR','ZG53','16:25','22:45','第1ターミナル',0.88,'Standard（直行・燃油0円）'],['シンガポール航空','SQ637','11:10','17:25','第1ターミナル',1.18,'Economy Lite（直行）']],
+      [['2026-06-16',19800,1,'ZIPAIRシンガポールセール','6月中旬・直行最安'],['2026-02-04',20600,0,'火曜セール','2月上旬・冬オフ'],['2026-11-11',22200,1,'Standard底値','11月中旬・平日']]),
+    r('NRT-KUL','NRT','KUL','クアラルンプール','クアラルンプール国際空港','海外・東南アジア','international',445,37500,'2月・6月・10月のエアアジアX BIGセール（諸税込 20,900円〜）',
+      [['エアアジアX','D7529','11:55','18:30','第2ターミナル',0.82,'エコノミー'],['マレーシア航空','MH089','10:05','16:35','第2ターミナル',1.05,'Economy Lite'],['JAL','JL723','11:20','17:55','第2ターミナル',1.16,'Special Saver']],
+      [['2026-06-11',20900,0,'BIGセール','6月中旬・最安値'],['2026-02-04',22400,0,'ウィンタープロモ','2月上旬・昼便'],['2026-10-14',29800,1,'MHタイムセール','10月中旬・FSC最安']]),
+    r('NRT-CGK','NRT','CGK','ジャカルタ','スカルノ・ハッタ国際空港','海外・東南アジア','international',460,59000,'2月・6月・11月のANA/JAL直行便（諸税込 39,800円〜）',
+      [['ANA','NH835','17:50','23:45','第1ターミナル',0.97,'Economy Value'],['JAL','JL725','10:55','16:55','第2ターミナル',1.01,'Special Saver']],
+      [['2026-06-10',39800,0,'ANAアジアセール','6月中旬・最安値'],['2026-02-04',41900,1,'JAL国際線セール','2月上旬・午前便']]),
+    r('NRT-DPS','NRT','DPS','バリ島（デンパサール）','ングラ・ライ国際空港','海外・東南アジア','international',460,48500,'2月・6月・11月のエアアジアX経由/ガルーダ直行（諸税込 26,800円〜）',
+      [['エアアジアX','D7529','11:55','23:10','第2ターミナル',0.78,'Fly-Thru（KL経由）'],['スクート','TR899','11:45','23:45','第1ターミナル',0.84,'Fly（SIN経由）'],['ガルーダ・インドネシア航空','GA881','11:00','17:30','第1ターミナル',1.14,'直行便（30kg込）']],
+      [['2026-06-10',26800,0,'BIGセール（KL経由）','6月中旬・最安値'],['2026-02-04',29500,1,'火曜セール（SIN経由）','2月上旬・冬オフ'],['2026-11-11',41800,2,'バリ直行便プロモ','11月中旬・直行最安']]),
+    r('NRT-BLR','NRT','BLR','ベンガルール','ケンペゴウダ国際空港','海外・南アジア','international',560,79000,'6月・9月・11月のJAL直行便（諸税込 51,800円〜）',
+      [['JAL','JL753','18:25','00:15','第2ターミナル',0.97,'Special Saver']],
+      [['2026-06-11',51800,0,'JALインドセール','6月中旬・最安値'],['2026-11-10',55400,0,'秋オフ特割','11月上旬・夕方便']]),
+    r('NRT-BOM','NRT','BOM','ムンバイ','チャトラパティ・シヴァージー国際空港','海外・南アジア','international',570,78000,'6月・9月・11月のANA直行便（諸税込 50,800円〜）',
+      [['ANA','NH829','11:15','17:15','第1ターミナル',0.97,'Economy Value']],
+      [['2026-06-10',50800,0,'ANAインドセール','6月中旬・最安値'],['2026-09-16',54200,0,'オータム早割','9月中旬・午前便']]),
+    r('NRT-CMB','NRT','CMB','コロンボ','バンダラナイケ国際空港','海外・南アジア','international',550,68000,'5月〜6月・10月〜11月のスリランカ航空直行便（諸税込 42,800円〜）',
+      [['スリランカ航空','UL455','11:20','17:10','第2ターミナル',0.95,'Economy Saver（30kg込）']],
+      [['2026-06-11',42800,0,'スリランカ航空セール','6月中旬・最安値'],['2026-10-14',45600,0,'オータム特割','10月中旬・午前便']]),
+
+    // --- ヨーロッパ (6) ---
+    r('NRT-HEL','NRT','HEL','ヘルシンキ（欧州拠点）','ヘルシンキ・ヴァンター国際空港','海外・ヨーロッパ','international',810,118000,'1月〜2月・11月のフィンエアー北欧セール（諸税込 74,800円〜）',
+      [['フィンエアー','AY074','23:05','05:55','第2ターミナル',0.92,'Economy Light（夜便）'],['JAL','JL413','11:30','18:05','第2ターミナル',1.08,'Special Saver']],
+      [['2026-02-03',74800,0,'フィンエアー北欧セール','2月上旬・最安値'],['2026-01-20',78500,0,'オーロラ特割','1月中旬・夜便'],['2026-11-10',82900,1,'欧州タイムセール','11月上旬・昼便']]),
+    r('NRT-ZRH','NRT','ZRH','チューリッヒ','チューリッヒ国際空港','海外・ヨーロッパ','international',855,128000,'1月〜2月・11月のスイス国際航空直行便（諸税込 82,800円〜）',
+      [['スイス国際航空','LX161','10:55','18:05','第1ターミナル',0.96,'Economy Light']],
+      [['2026-02-04',82800,0,'スイス冬セール','2月上旬・最安値'],['2026-11-11',87500,0,'アルプス早割','11月中旬・午前便']]),
+    r('NRT-VIE','NRT','VIE','ウィーン','ウィーン国際空港','海外・ヨーロッパ','international',845,122000,'1月〜2月・11月のオーストリア航空直行便（諸税込 79,500円〜）',
+      [['オーストリア航空','OS052','11:10','18:20','第1ターミナル',0.95,'Economy Light']],
+      [['2026-02-03',79500,0,'オーストリア冬セール','2月上旬・最安値'],['2026-11-10',84200,0,'中欧早割','11月上旬・午前便']]),
+    r('NRT-MAD','NRT','MAD','マドリード','アドルフォ・スアレス・マドリード＝バラハス空港','海外・ヨーロッパ','international',905,126000,'1月〜2月・11月のイベリア航空唯一の直行便（諸税込 81,500円〜）',
+      [['イベリア航空','IB282','12:20','20:25','第2ターミナル',0.95,'Economy Basic']],
+      [['2026-02-04',81500,0,'イベリア冬セール','2月上旬・最安値'],['2026-01-21',84900,0,'スペイン早割','1月中旬・昼便'],['2026-11-11',86800,0,'秋オフ特割','11月中旬・平日']]),
+    r('NRT-WAW','NRT','WAW','ワルシャワ','ワルシャワ・ショパン空港','海外・ヨーロッパ','international',820,112000,'1月〜2月・11月のLOTポーランド航空（欧州最安級 69,800円〜）',
+      [['LOTポーランド航空','LO080','22:35','05:45','第1ターミナル',0.93,'Economy Saver（夜便）']],
+      [['2026-02-03',69800,0,'LOT欧州ビッグセール','2月上旬・欧州最安級'],['2026-01-20',73500,0,'冬オフ特割','1月中旬・夜便'],['2026-11-10',76200,0,'中欧早割','11月上旬・平日']]),
+    r('NRT-IST','NRT','IST','イスタンブール','イスタンブール国際空港','海外・ヨーロッパ','international',785,109000,'1月〜2月・6月・11月のターキッシュ夜便（諸税込 68,900円〜）',
+      [['ターキッシュエアラインズ','TK053','22:30','05:45','第1ターミナル',0.93,'EcoFly（夜便）']],
+      [['2026-02-04',68900,0,'TKウィンターセール','2月上旬・最安値'],['2026-06-10',72400,0,'サマー前プロモ','6月中旬・夜便']]),
+
+    // --- 北米・中南米・ハワイ・グアム (14) ---
+    r('NRT-HNL','NRT','HNL','ホノルル（ハワイ）','ダニエル・K・イノウエ国際空港','海外・ハワイ','international',445,58000,'1月下旬〜2月・5月中旬・11月のZIPAIR（燃油0円・諸税込 32,800円〜）',
+      [['ZIPAIR','ZG02','19:15','07:45','第1ターミナル',0.78,'Standard（燃油0円）'],['ハワイアン航空','HA822','19:55','08:25','第2ターミナル',1.06,'Main Cabin'],['ANA','NH184','20:10','08:45','第1ターミナル',1.12,'FLYING HONU（A380）']],
+      [['2026-01-21',32800,0,'ZIPAIRハワイセール','1月中旬・最安値'],['2026-05-19',34500,0,'GW明けセール','5月中旬・火曜便'],['2026-11-10',36200,0,'Standard底値','11月上旬・平日'],['2026-02-05',49800,1,'ハワイセール（23kg×2）','2月上旬・FSC最安']]),
+    r('NRT-GUM','NRT','GUM','グアム','グアム国際空港','海外・グアム/ビーチ','international',225,41500,'1月〜2月・5月下旬〜6月のユナイテッド/JAL（諸税込 24,800円〜）',
+      [['ユナイテッド航空','UA827','11:05','15:50','第1ターミナル',0.91,'Basic Economy'],['ユナイテッド航空','UA197','17:30','22:15','第1ターミナル',0.89,'Basic Economy'],['JAL','JL941','09:30','14:15','第2ターミナル',1.08,'Special Saver']],
+      [['2026-06-10',24800,1,'UAグアムセール','6月中旬・最安値'],['2026-01-21',26500,0,'冬オフ特割','1月中旬・午前便'],['2026-05-20',31800,2,'JALグアムセール','5月中旬・FSC最安']]),
+    r('NRT-LAX','NRT','LAX','ロサンゼルス','ロサンゼルス国際空港','海外・北米','international',615,76000,'1月下旬〜2月・11月のZIPAIR（燃油0円・諸税込 42,800円〜）',
+      [['ZIPAIR','ZG24','14:45','08:40','第1ターミナル',0.72,'Standard（燃油0円）'],['シンガポール航空','SQ012','18:40','12:50','第1ターミナル',1.04,'Economy Lite（25kg込）'],['ANA','NH006','17:00','11:05','第1ターミナル',1.15,'Economy Value']],
+      [['2026-01-21',42800,0,'ZIPAIR北米セール','1月中旬・最安値'],['2026-02-04',45200,0,'Standard底値','2月上旬・午後便'],['2026-11-11',47800,0,'秋セール','11月中旬・平日'],['2026-05-19',66800,1,'SQ北米セール','5月中旬・FSC最安']]),
+    r('NRT-SFO','NRT','SFO','サンフランシスコ','サンフランシスコ国際空港','海外・北米','international',585,74500,'1月下旬〜2月・11月のZIPAIR（燃油0円・諸税込 41,800円〜）',
+      [['ZIPAIR','ZG26','21:35','14:55','第1ターミナル',0.72,'Standard（燃油0円）'],['ユナイテッド航空','UA838','17:05','10:35','第1ターミナル',1.04,'Basic Economy'],['ANA','NH008','17:00','10:30','第1ターミナル',1.14,'Economy Value'],['JAL','JL058','18:05','11:35','第2ターミナル',1.15,'Special Saver']],
+      [['2026-01-21',41800,0,'ZIPAIR西海岸セール','1月中旬・最安値'],['2026-02-04',44200,0,'Standard底値','2月上旬・夜便'],['2026-11-11',46900,0,'秋セール','11月中旬・平日'],['2026-02-03',67500,1,'UA冬セール','2月上旬・FSC最安']]),
+    r('NRT-SJC','NRT','SJC','サンノゼ（シリコンバレー）','ノーマン・Y・ミネタ・サンノゼ国際空港','海外・北米','international',585,62000,'1月〜2月・11月のZIPAIR直行便（燃油0円・諸税込 38,900円〜）',
+      [['ZIPAIR','ZG30','16:00','09:15','第1ターミナル',0.90,'Standard（燃油0円・唯一の直行便）']],
+      [['2026-02-04',38900,0,'ZIPAIRシリコンバレーセール','2月上旬・北米最安級'],['2026-01-21',40800,0,'Standard底値','1月中旬・夕方便'],['2026-11-11',43500,0,'秋セール','11月中旬・平日']]),
+    r('NRT-SAN','NRT','SAN','サンディエゴ','サンディエゴ国際空港','海外・北米','international',620,108000,'1月〜2月・11月のJAL唯一の直行便（諸税込 72,800円〜）',
+      [['JAL','JL066','17:05','11:05','第2ターミナル',0.97,'Special Saver']],
+      [['2026-02-03',72800,0,'JAL北米セール','2月上旬・最安値'],['2026-01-20',76500,0,'冬オフ早割','1月中旬・夕方便']]),
+    r('NRT-SEA','NRT','SEA','シアトル','シアトル・タコマ国際空港','海外・北米','international',570,104000,'1月〜2月・11月のJAL直行便（諸税込 69,800円〜）',
+      [['JAL','JL068','18:05','11:10','第2ターミナル',0.97,'Special Saver']],
+      [['2026-02-04',69800,0,'JAL北米セール','2月上旬・最安値'],['2026-11-11',73900,0,'秋早割','11月中旬・夕方便']]),
+    r('NRT-ORD','NRT','ORD','シカゴ','オヘア国際空港','海外・北米','international',715,119000,'1月〜2月・11月のANA/JAL直行便（諸税込 79,800円〜）',
+      [['ANA','NH012','17:00','14:45','第1ターミナル',0.97,'Economy Value'],['JAL','JL056','18:15','16:00','第2ターミナル',1.00,'Special Saver']],
+      [['2026-02-04',79800,0,'ANA北米タイムセール','2月上旬・最安値'],['2026-01-21',82500,1,'JAL国際線セール','1月中旬・夕方便']]),
+    r('NRT-BOS','NRT','BOS','ボストン','ボストン・ローガン国際空港','海外・北米','international',795,126000,'1月〜2月・11月のJAL唯一の直行便（諸税込 84,800円〜）',
+      [['JAL','JL008','18:15','18:00','第2ターミナル',0.97,'Special Saver']],
+      [['2026-02-03',84800,0,'JAL東海岸セール','2月上旬・最安値'],['2026-01-20',88500,0,'冬オフ早割','1月中旬・夕方便']]),
+    r('NRT-IAH','NRT','IAH','ヒューストン','ジョージ・ブッシュ・インターコンチネンタル空港','海外・北米','international',730,78000,'1月〜2月・11月のZIPAIR直行便（燃油0円・諸税込 46,800円〜）',
+      [['ZIPAIR','ZG16','10:00','07:45','第1ターミナル',0.74,'Standard（燃油0円）'],['ユナイテッド航空','UA006','17:15','15:10','第1ターミナル',1.12,'Basic Economy']],
+      [['2026-02-04',46800,0,'ZIPAIRテキサスセール','2月上旬・最安値'],['2026-01-21',49500,0,'Standard底値','1月中旬・午前便'],['2026-11-11',74800,1,'UA冬セール','11月中旬・FSC最安']]),
+    r('NRT-DEN','NRT','DEN','デンバー','デンバー国際空港','海外・北米','international',660,112000,'1月〜2月・11月のユナイテッド唯一の直行便（諸税込 73,800円〜）',
+      [['ユナイテッド航空','UA142','17:10','12:55','第1ターミナル',0.96,'Basic Economy']],
+      [['2026-02-03',73800,0,'UA北米セール','2月上旬・最安値'],['2026-11-10',77900,0,'秋早割','11月上旬・夕方便']]),
+    r('NRT-YVR','NRT','YVR','バンクーバー','バンクーバー国際空港','海外・北米','international',545,72000,'1月〜2月・11月のZIPAIR（燃油0円・諸税込 39,800円〜）',
+      [['ZIPAIR','ZG22','16:05','09:00','第1ターミナル',0.74,'Standard（燃油0円）'],['エア・カナダ','AC004','17:55','10:45','第1ターミナル',1.08,'Economy Standard']],
+      [['2026-02-04',39800,0,'ZIPAIRカナダセール','2月上旬・最安値'],['2026-01-21',42500,0,'Standard底値','1月中旬・冬閑散期'],['2026-11-11',64200,1,'カナダ早割','11月中旬・FSC最安']]),
+    r('NRT-YUL','NRT','YUL','モントリオール','モントリオール・ピエール・エリオット・トルドー空港','海外・北米','international',775,119000,'1月〜2月・11月のエア・カナダ直行便（諸税込 75,800円〜）',
+      [['エア・カナダ','AC006','17:30','16:50','第1ターミナル',0.95,'Economy Standard']],
+      [['2026-02-04',75800,0,'エア・カナダ冬セール','2月上旬・最安値'],['2026-11-11',79900,0,'オータム早割','11月中旬・夕方便']]),
+    r('NRT-MEX','NRT','MEX','メキシコシティ','メキシコシティ国際空港','海外・中南米','international',770,124000,'2月・6月・11月のアエロメヒコ/ANA（諸税込 78,800円〜）',
+      [['アエロメヒコ航空','AM057','14:25','12:10','第1ターミナル',0.91,'Economy Basic'],['ANA','NH180','16:55','14:35','第1ターミナル',1.06,'Economy Value']],
+      [['2026-02-04',78800,0,'アエロメヒコ冬セール','2月上旬・最安値'],['2026-06-10',82500,0,'夏前プロモ','6月中旬・午後便'],['2026-11-11',89800,1,'ANA中南米セール','11月中旬・夕方便']]),
+
+    // --- オセアニア (6) ---
+    r('NRT-CNS','NRT','CNS','ケアンズ','ケアンズ国際空港','海外・オセアニア','international',445,44500,'2月・5月〜6月のジェットスター直行便（諸税込 24,900円〜）',
+      [['ジェットスター','JQ026','20:05','04:25','第3ターミナル',0.92,'Starter（夜便直行）']],
+      [['2026-06-10',24900,0,'スーパースターセール','6月中旬・最安値'],['2026-02-04',26800,0,'豪州タイムセール','2月上旬・夜便直行'],['2026-05-19',28900,0,'GW明けセール','5月中旬・火曜便']]),
+    r('NRT-BNE','NRT','BNE','ブリスベン','ブリスベン国際空港','海外・オセアニア','international',535,54000,'2月・5月〜6月のジェットスター/カンタス（諸税込 29,800円〜）',
+      [['ジェットスター','JQ010','20:20','06:15','第3ターミナル',0.76,'Starter（夜便直行）'],['カンタス航空','QF062','19:55','05:50','第2ターミナル',1.15,'Red e-Deal（30kg込）']],
+      [['2026-06-11',29800,0,'スーパースターセール','6月中旬・最安値'],['2026-02-03',32400,0,'豪州冬セール','2月上旬・夜便'],['2026-05-20',56800,1,'カンタスセール','5月中旬・FSC最安']]),
+    r('NRT-MEL','NRT','MEL','メルボルン','メルボルン国際空港','海外・オセアニア','international',625,95000,'5月〜6月・11月のJAL直行便（諸税込 62,800円〜）',
+      [['JAL','JL773','18:55','06:20','第2ターミナル',0.97,'Special Saver（夜便）']],
+      [['2026-06-10',62800,0,'JALオセアニアセール','6月中旬・最安値'],['2026-11-11',66500,0,'秋オフ特割','11月中旬・夜便']]),
+    r('NRT-AKL','NRT','AKL','オークランド','オークランド国際空港','海外・オセアニア','international',640,98000,'5月〜6月（NZ冬）・11月のニュージーランド航空（諸税込 63,800円〜）',
+      [['ニュージーランド航空','NZ090','18:30','08:10','第1ターミナル',0.95,'Economy Seat+Bag']],
+      [['2026-06-10',63800,0,'NZ航空ビッグセール','6月中旬・最安値'],['2026-05-19',66900,0,'GW明け特割','5月中旬・夕方便']]),
+    r('NRT-NAN','NRT','NAN','ナンディ（フィジー）','ナンディ国際空港','海外・オセアニア','international',530,74000,'2月・5月〜6月のフィジー・エアウェイズ直行便（諸税込 46,800円〜）',
+      [['フィジー・エアウェイズ','FJ350','21:25','09:05','第2ターミナル',0.94,'Economy Value（夜便）']],
+      [['2026-06-11',46800,0,'フィジー・リゾートセール','6月中旬・最安値'],['2026-02-04',49500,0,'冬オフ特割','2月上旬・夜便']]),
+    r('NRT-PPT','NRT','PPT','タヒチ（パペーテ）','ファアア国際空港','海外・オセアニア','international',690,118000,'1月〜2月・5月〜6月のエア タヒチ ヌイ直行便（諸税込 76,800円〜）',
+      [['エア タヒチ ヌイ','TN087','17:40','09:45','第2ターミナル',0.95,'Moana Economy']],
+      [['2026-02-03',76800,0,'タヒチ雨季特別運賃','2月上旬・最安値'],['2026-06-10',81500,0,'夏前リゾート早割','6月中旬・夕方便']]),
+
+    // --- 中東・アフリカ (4) ---
+    r('NRT-DXB','NRT','DXB','ドバイ','ドバイ国際空港','海外・中東','international',695,96000,'5月〜6月・9月〜10月のエミレーツA380直行便（諸税込 62,800円〜）',
+      [['エミレーツ航空','EK319','22:30','04:50','第2ターミナル',0.95,'Economy Special（A380夜便）']],
+      [['2026-06-10',62800,0,'エミレーツ夏前セール','6月中旬・最安値'],['2026-09-16',65400,0,'オータムスペシャル','9月中旬・夜便']]),
+    r('NRT-AUH','NRT','AUH','アブダビ','ザイード国際空港','海外・中東','international',705,94000,'5月〜6月・11月のエティハド航空直行便（諸税込 59,800円〜）',
+      [['エティハド航空','EY871','17:20','00:15','第1ターミナル',0.93,'Economy Value']],
+      [['2026-06-11',59800,0,'エティハドグローバルセール','6月中旬・最安値'],['2026-11-10',63500,0,'オータム早割','11月上旬・夕方便']]),
+    r('NRT-ADD','NRT','ADD','アディスアベバ','ボレ国際空港','海外・アフリカ','international',960,118000,'2月・6月・11月のエチオピア航空（ソウル経由直通 76,800円〜）',
+      [['エチオピア航空','ET673','20:40','07:35','第1ターミナル',0.94,'Economy（ソウル経由直通）']],
+      [['2026-06-10',76800,0,'エチオピア航空特割','6月中旬・最安値'],['2026-02-04',79800,0,'アフリカ早割','2月上旬・夜便']]),
+    r('NRT-CAI','NRT','CAI','カイロ','カイロ国際空港','海外・アフリカ','international',860,114000,'2月・6月・11月のエジプト航空直行便（諸税込 74,800円〜）',
+      [['エジプト航空','MS965','20:50','04:10','第1ターミナル',0.94,'Economy Saver（夜便直行）']],
+      [['2026-06-11',74800,0,'エジプト航空直行セール','6月中旬・最安値'],['2026-02-03',77900,0,'冬オフ特割','2月上旬・夜便']])
   ];
 
-  // 各路線に対して過去1年間（2026年1月〜12月）の36件の観測レコードを決定論的に構築
   function buildRecords(spec) {
     const records = [];
     const highlightDates = new Set(spec.saleHighlights.map(s => s.date));
 
-    // 1. セール・最安ハイライト実績をそのまま追加
     spec.saleHighlights.forEach((h, idx) => {
       records.push({
         id: `${spec.id}-S${idx + 1}`,
@@ -974,7 +519,6 @@
       });
     });
 
-    // 2. 各月3件（上旬・中旬・下旬）の通常〜準セール観測値を生成
     const sampleDays = [6, 15, 25];
     for (let m = 1; m <= 12; m++) {
       const mStr = String(m).padStart(2, '0');
@@ -988,20 +532,17 @@
 
         const seed = hashSeed(`${spec.id}-${m}-${dIdx}`);
         const flight = spec.flights[Math.floor(seed * spec.flights.length) % spec.flights.length];
-
-        // 月内バリエーション（中旬平日はやや安く、月末・連休付近はやや高い）
         const intraMonth = dIdx === 1 ? 0.91 : (dIdx === 0 ? 1.00 : 1.07);
         const noise = 0.94 + hashSeed(`${spec.id}-noise-${m}-${dIdx}`) * 0.14;
 
-        let rawPrice = spec.baseMedian * sFactor * flight.factor * intraMonth * noise;
-        // 100円単位に丸める（LCCは10円単位の雰囲気を残しつつ100円丸めで綺麗に）
+        const rawPrice = spec.baseMedian * sFactor * flight.factor * intraMonth * noise;
         const price = Math.max(3500, Math.round(rawPrice / 100) * 100);
 
         records.push({
           id: `${spec.id}-${mStr}-${dIdx}`,
           date: dateStr,
           month: m,
-          price: price,
+          price,
           airline: flight.airline,
           flightNo: flight.flightNo,
           depTime: flight.depTime,
@@ -1034,7 +575,7 @@
   global.FLIGHT_DATA = {
     periodLabel: '2026年1月〜2026年12月（過去1年間）',
     originAddress: '東京都中野区若宮1-25-10',
-    airlines: AIRLINES,
+    airlines: global.AIRLINE_MASTER || {},
     routes: ROUTES
   };
 })(window);

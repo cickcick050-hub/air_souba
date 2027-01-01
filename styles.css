@@ -849,45 +849,45 @@ body {
 }
 
 .transport-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 14px;
 }
 
 .transport-card {
   border: 1.5px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 15px 16px;
+  padding: 16px 18px;
   background: var(--surface);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 12px;
   position: relative;
 }
 
 .transport-card.best-plan {
   border-color: var(--green);
-  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 42%);
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 36%);
   box-shadow: 0 4px 14px rgba(21, 128, 61, 0.1);
 }
 
 .transport-card.not-feasible {
   background: #fafafa;
   border-style: dashed;
-  opacity: 0.82;
+  opacity: 0.84;
 }
 
 .tc-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .tc-name {
   margin: 0;
-  font-size: 0.96rem;
+  font-size: 1rem;
   font-weight: 800;
   color: var(--text);
 }
@@ -900,30 +900,180 @@ body {
   color: #ffffff;
   font-size: 0.72rem;
   font-weight: 700;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
   margin-bottom: 6px;
+}
+
+.tc-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(250px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+/* タイムライン表示 */
+.timeline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tl-row {
+  display: grid;
+  grid-template-columns: 126px 56px minmax(0, 1fr) auto;
+  gap: 8px 10px;
+  align-items: start;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+}
+
+.tl-time {
+  font-weight: 700;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 0.8rem;
+}
+
+.tl-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tl-mode-walk  { background: #f1f5f9; color: #475569; }
+.tl-mode-train { background: #dbeafe; color: #1d4ed8; }
+.tl-mode-bus   { background: #ccfbf1; color: #0f766e; }
+.tl-mode-hotel { background: #ede9fe; color: #6d28d9; }
+.tl-mode-taxi  { background: #fef3c7; color: #b45309; }
+
+.tl-info {
+  min-width: 0;
+}
+
+.tl-line-name {
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.tl-section {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.tl-cost {
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tl-cost-zero {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* 右側：空港までの総費用＆内訳ボックス */
+.tc-summary-panel {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transport-card.best-plan .tc-summary-panel {
+  background: #f0fdf4;
+  border-color: var(--green-border);
+}
+
+.tc-total-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tc-total-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.tc-total-price {
+  font-size: 1.48rem;
+  font-weight: 800;
+  color: var(--primary);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.transport-card.best-plan .tc-total-price {
+  color: var(--green);
+}
+
+.cost-breakdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+}
+
+.cost-breakdown-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-secondary);
+}
+
+.cost-breakdown-list strong {
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-ref-flight {
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-ref-flight strong {
+  color: var(--text-secondary);
 }
 
 .tc-schedule {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  font-size: 0.82rem;
-  background: var(--surface-alt);
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-}
-
-.tc-steps {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 0.81rem;
+  gap: 6px 14px;
+  font-size: 0.8rem;
   color: var(--text-secondary);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
 }
 
 .tc-note {
@@ -933,44 +1083,6 @@ body {
   background: var(--surface-alt);
   padding: 7px 10px;
   border-radius: 6px;
-}
-
-.tc-cost-box {
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.tc-breakdown {
-  font-size: 0.76rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.tc-grand-total {
-  text-align: right;
-}
-
-.tc-total-label {
-  display: block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.tc-total-price {
-  font-size: 1.38rem;
-  font-weight: 800;
-  color: var(--primary);
-  line-height: 1.15;
-}
-
-.transport-card.best-plan .tc-total-price {
-  color: var(--green);
 }
 
 .access-tips-box {
@@ -1219,9 +1331,18 @@ body {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .transport-grid,
+  .tc-body,
   .booking-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .tl-row {
+    grid-template-columns: 1fr auto;
+  }
+  .tl-time {
+    grid-column: 1 / -1;
   }
 }
 
