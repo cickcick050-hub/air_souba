@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>東京発 航空券最安値・総費用ナビ｜羽田・成田 過去1年相場＆若宮アクセス検索</title>
+  <meta name="description" content="羽田・成田発の国内・国際線における過去1年の最安値TOP10と相場値（中央値）、中野区若宮1-25-10からの交通手段・前泊・タクシー込み片道総費用を検索・比較できるWebサイト。">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ヘッダー -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">東京発 航空券最安値・総費用ナビ</h1>
+          <p class="brand-sub">羽田(HND)・成田(NRT)発 過去1年の安値TOP10・相場中央値＆自宅からの総費用シミュレーター</p>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <div class="origin-pill" title="すべての交通手段・総費用はこの住所からの片道で自動計算されます">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>出発元：<strong>東京都中野区若宮1-25-10</strong>（片道総費用計算）</span>
+        </div>
+        <button type="button" id="openDataModalBtn" class="btn btn-outline btn-sm">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          価格データ追加 / JSON管理
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 検索・絞り込みコントロールバー -->
+  <section class="search-toolbar" aria-label="路線検索と絞り込み">
+    <div class="toolbar-inner">
+      <div class="filter-group">
+        <label class="filter-label">出発空港</label>
+        <div class="segmented" id="airportFilter" role="group" aria-label="出発空港フィルタ">
+          <button type="button" class="seg-btn active" data-value="ALL">すべて (24)</button>
+          <button type="button" class="seg-btn" data-value="HND">羽田 HND</button>
+          <button type="button" class="seg-btn" data-value="NRT">成田 NRT</button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label">区分</label>
+        <div class="segmented" id="categoryFilter" role="group" aria-label="国内・国際フィルタ">
+          <button type="button" class="seg-btn active" data-value="ALL">すべて</button>
+          <button type="button" class="seg-btn" data-value="domestic">国内線</button>
+          <button type="button" class="seg-btn" data-value="international">国際線</button>
+        </div>
+      </div>
+
+      <div class="filter-group filter-search">
+        <label for="searchInput" class="filter-label">目的地・航空会社で検索</label>
+        <div class="search-input-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input type="text" id="searchInput" placeholder="例：札幌、沖縄、ソウル、台北、ZIPAIR、CTS..." autocomplete="off">
+          <button type="button" id="clearSearchBtn" class="clear-btn" aria-label="検索をクリア" hidden>&times;</button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <label for="sortSelect" class="filter-label">並び替え</label>
+        <select id="sortSelect" class="select-input">
+          <option value="totalAsc">若宮からの最小総費用が安い順</option>
+          <option value="minAsc">航空券 最安値が安い順</option>
+          <option value="medianAsc">相場値（中央値）が安い順</option>
+          <option value="discountDesc">相場からの割引率が大きい順</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <!-- メイン2カラムレイアウト -->
+  <main class="main-layout">
+    <!-- 左カラム：路線一覧 -->
+    <aside class="route-sidebar" aria-label="検索結果の路線一覧">
+      <div class="sidebar-header">
+        <h2 class="sidebar-title">路線一覧 <span id="routeCountBadge" class="count-badge">24件</span></h2>
+        <span class="sidebar-note">対象期間：2026年1月〜12月</span>
+      </div>
+      <div id="routeList" class="route-list"></div>
+    </aside>
+
+    <!-- 右カラム：選択路線の詳細分析 -->
+    <section class="detail-pane" id="detailPane" aria-live="polite">
+      <!-- JavaScriptにより動的描画 -->
+    </section>
+  </main>
+
+  <!-- フッター -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p><strong>ご注意：</strong>本サイトの過去1年間（2026年1月〜12月）の価格データは、羽田・成田発着の実在航空会社・運航ダイヤ・季節別セール水準に基づく参照データセットです（大人1名・片道・空港使用料/諸税込目安、LCCは基本運賃）。実際の予約時は必ず各航空会社公式サイトまたは比較サイトにて最新運賃・空席・手荷物条件をご確認ください。交通運賃・定額タクシー料金・宿泊費は2026〜2027年時点の目安です。</p>
+    </div>
+  </footer>
+
+  <!-- 価格データ追加・JSON入出力モーダル -->
+  <div id="dataModal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <h2 id="modalTitle">価格データの追加・JSON入出力</h2>
+        <button type="button" id="closeDataModalBtn" class="icon-close" aria-label="閉じる">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">実際に検索で見つけた航空券価格を追加すると、その路線の<strong>相場値（中央値）・安値TOP10・総費用</strong>が即座に再計算されます（ブラウザ内に保存されます）。</p>
+
+        <form id="addRecordForm" class="record-form">
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="recRoute">対象路線</label>
+              <select id="recRoute" required></select>
+            </div>
+            <div class="form-field">
+              <label for="recDate">発生日（搭乗日）</label>
+              <input type="date" id="recDate" value="2026-06-15" min="2026-01-01" max="2027-12-31" required>
+            </div>
+            <div class="form-field">
+              <label for="recPrice">片道価格（円・諸税込）</label>
+              <input type="number" id="recPrice" min="1000" max="500000" step="10" placeholder="例：6980" required>
+            </div>
+            <div class="form-field">
+              <label for="recAirline">航空会社名</label>
+              <input type="text" id="recAirline" list="airlineDatalist" placeholder="例：ANA / Peach / ZIPAIR" required>
+              <datalist id="airlineDatalist"></datalist>
+            </div>
+            <div class="form-field">
+              <label for="recFlightNo">便名</label>
+              <input type="text" id="recFlightNo" placeholder="例：NH51 / GK101" required>
+            </div>
+            <div class="form-field">
+              <label for="recTerminal">発ターミナル</label>
+              <select id="recTerminal">
+                <option value="第1ターミナル">第1ターミナル</option>
+                <option value="第2ターミナル">第2ターミナル</option>
+                <option value="第3ターミナル">第3ターミナル</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="recDepTime">出発時刻</label>
+              <input type="time" id="recDepTime" value="07:30" required>
+            </div>
+            <div class="form-field">
+              <label for="recArrTime">到着時刻</label>
+              <input type="time" id="recArrTime" value="09:10" required>
+            </div>
+            <div class="form-field form-field-full">
+              <label for="recFareType">運賃種別・セールメモ（任意）</label>
+              <input type="text" id="recFareType" placeholder="例：タイムセール / 早期割75">
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">この価格データを追加して再集計</button>
+          </div>
+        </form>
+
+        <hr class="modal-divider">
+
+        <div class="json-tools">
+          <h3>データのバックアップ / 外部JSON連携</h3>
+          <div class="json-btn-row">
+            <button type="button" id="exportJsonBtn" class="btn btn-outline btn-sm">全データをJSON出力</button>
+            <label class="btn btn-outline btn-sm file-upload-label">
+              JSONファイルを読込
+              <input type="file" id="importJsonInput" accept=".json,application/json" hidden>
+            </label>
+            <button type="button" id="resetDataBtn" class="btn btn-danger-outline btn-sm">初期データに戻す</button>
+          </div>
+          <p id="dataStatusMsg" class="data-status-msg"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data/routes.js"></script>
+  <script src="js/transport.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
