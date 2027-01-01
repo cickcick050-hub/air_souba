@@ -24,8 +24,42 @@
     sortBy: 'minAsc',
     selectedRouteId: null,
     selectedAirlineFilter: 'ALL',
-    selectedRecordId: null
+    selectedRecordId: null,
+    mobileView: 'detail' // 'detail' | 'list'
   };
+
+  function isMobileViewport() {
+    return window.innerWidth <= 860;
+  }
+
+  function setMobileView(view, shouldScrollTop) {
+    state.mobileView = view;
+    const layout = document.getElementById('mainLayout');
+    if (layout) layout.setAttribute('data-mobile-view', view);
+    const tabDetail = document.getElementById('mobileTabDetail');
+    const tabList = document.getElementById('mobileTabList');
+    if (tabDetail) tabDetail.classList.toggle('active', view === 'detail');
+    if (tabList) tabList.classList.toggle('active', view === 'list');
+    if (shouldScrollTop && isMobileViewport()) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function updateMobileFilterIndicator() {
+    const btn = document.getElementById('toggleFiltersBtn');
+    if (!btn) return;
+    let activeCount = 0;
+    if (state.airportFilter !== 'ALL') activeCount++;
+    if (state.categoryFilter !== 'ALL') activeCount++;
+    if (state.regionFilter !== 'ALL') activeCount++;
+    if (state.sortBy !== 'minAsc') activeCount++;
+    btn.classList.toggle('has-active', activeCount > 0);
+    const isOpen = document.getElementById('collapsibleFilters')?.classList.contains('open');
+    const arrow = isOpen ? '▴' : '▾';
+    btn.textContent = activeCount > 0
+      ? `絞り込み中 (${activeCount}) ${arrow}`
+      : `絞り込み・並び替え ${arrow}`;
+  }
 
   // ===== ユーティリティ =====
   function yen(n) {
@@ -351,7 +385,9 @@
   function renderSidebar(filteredList) {
     const listEl = document.getElementById('routeList');
     const countEl = document.getElementById('routeCountBadge');
+    const mobileCountEl = document.getElementById('mobileRouteCount');
     countEl.textContent = `${filteredList.length}件`;
+    if (mobileCountEl) mobileCountEl.textContent = String(filteredList.length);
 
     if (!filteredList.length) {
       listEl.innerHTML = `<div class="empty-state">条件に一致する路線がありません。<br>検索キーワードやエリア・空港フィルタを変更してください。</div>`;
@@ -407,6 +443,10 @@
 
     const route = selectedObj.route;
     state.selectedRouteId = route.id;
+    const mobileLabel = document.getElementById('mobileSelectedLabel');
+    if (mobileLabel) {
+      mobileLabel.textContent = `${route.origin === 'HND' ? '羽田' : '成田'}→${route.destCity.split('（')[0]}`;
+    }
 
     const stats = analyzeRoute(route, state.selectedAirlineFilter);
     let activeItem = stats.top10.find(item => item.record.id === state.selectedRecordId);
@@ -466,7 +506,7 @@
 
       return `
         <tr class="${isSelected ? 'selected-row' : ''}" data-record-id="${escapeHtml(r.id)}" title="クリックしてこの便の空港までの時刻表・路線・総費用内訳を表示">
-          <td><span class="rank-pill ${rankClass}">${item.rank}</span></td>
+          <td data-mobile-date="${escapeHtml(formatDateJp(r.date))}"><span class="rank-pill ${rankClass}">${item.rank}</span></td>
           <td>
             <strong>${formatDateJp(r.date)}</strong>
             <div class="cell-sub">${escapeHtml(r.seasonNote || '')}${r.isSale ? ' <span class="badge badge-sale">セール</span>' : ''}</div>
@@ -577,6 +617,9 @@
     pane.innerHTML = `
       <!-- 1. 路線サマリー & KPI -->
       <section class="panel">
+        <div class="mobile-back-row">
+          <button type="button" class="btn btn-outline btn-sm" id="mobileBackToListBtn">← 他の路線を選ぶ（${filteredList.length}件）</button>
+        </div>
         <div class="route-hero">
           <div>
             <div class="badges-row">
@@ -645,6 +688,7 @@
             <span class="legend-item"><span class="legend-dashed"></span>年間相場（中央値）</span>
           </div>
         </div>
+        <div class="mobile-chart-hint">← グラフは横にスワイプして12ヶ月分を確認できます →</div>
         <div class="chart-wrap">
           ${renderMonthlyChartSvg(stats.monthly, stats.median)}
         </div>
@@ -787,6 +831,13 @@
         state.selectedRecordId = null;
         renderAll();
         window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+
+    const backListBtn = document.getElementById('mobileBackToListBtn');
+    if (backListBtn) {
+      backListBtn.addEventListener('click', () => {
+        setMobileView('list', true);
       });
     }
 
@@ -974,11 +1025,28 @@
     state.routes = loadRoutesWithCustomData();
     updateFilterCounts();
 
+    // スマホ用ビュー切替タブ＆詳細絞り込みトグル
+    document.getElementById('mobileViewTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.mvt-btn');
+      if (!btn) return;
+      setMobileView(btn.getAttribute('data-view'), true);
+    });
+
+    const toggleFiltersBtn = document.getElementById('toggleFiltersBtn');
+    const collapsibleFilters = document.getElementById('collapsibleFilters');
+    toggleFiltersBtn.addEventListener('click', () => {
+      const isOpen = collapsibleFilters.classList.toggle('open');
+      toggleFiltersBtn.setAttribute('aria-expanded', String(isOpen));
+      updateMobileFilterIndicator();
+    });
+
     document.getElementById('airportFilter').addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
       state.airportFilter = btn.getAttribute('data-value');
       syncSegmentedUI('airportFilter', state.airportFilter);
+      updateMobileFilterIndicator();
+      if (isMobileViewport()) setMobileView('list', false);
       renderAll();
     });
 
@@ -987,7 +1055,6 @@
       if (!btn) return;
       state.categoryFilter = btn.getAttribute('data-value');
       syncSegmentedUI('categoryFilter', state.categoryFilter);
-      // 区分を変えたとき矛盾するエリアフィルタを自動リセット
       if (state.categoryFilter === 'domestic' && state.regionFilter.startsWith('海外')) {
         state.regionFilter = 'ALL';
         document.getElementById('regionSelect').value = 'ALL';
@@ -995,11 +1062,15 @@
         state.regionFilter = 'ALL';
         document.getElementById('regionSelect').value = 'ALL';
       }
+      updateMobileFilterIndicator();
+      if (isMobileViewport()) setMobileView('list', false);
       renderAll();
     });
 
     document.getElementById('regionSelect').addEventListener('change', (e) => {
       state.regionFilter = e.target.value;
+      updateMobileFilterIndicator();
+      if (isMobileViewport()) setMobileView('list', false);
       renderAll();
     });
 
@@ -1008,6 +1079,9 @@
     searchInput.addEventListener('input', () => {
       state.searchQuery = searchInput.value;
       clearBtn.hidden = !state.searchQuery;
+      if (isMobileViewport() && state.searchQuery.trim().length > 0) {
+        setMobileView('list', false);
+      }
       renderAll();
     });
     clearBtn.addEventListener('click', () => {
@@ -1020,6 +1094,7 @@
 
     document.getElementById('sortSelect').addEventListener('change', (e) => {
       state.sortBy = e.target.value;
+      updateMobileFilterIndicator();
       renderAll();
     });
 
@@ -1027,17 +1102,21 @@
       const card = e.target.closest('.route-card');
       if (!card) return;
       const routeId = card.getAttribute('data-route-id');
-      if (routeId && routeId !== state.selectedRouteId) {
+      if (routeId) {
+        const changed = routeId !== state.selectedRouteId;
         state.selectedRouteId = routeId;
-        state.selectedAirlineFilter = 'ALL';
-        state.selectedRecordId = null;
+        if (changed) {
+          state.selectedAirlineFilter = 'ALL';
+          state.selectedRecordId = null;
+        }
         renderAll();
-        if (window.innerWidth <= 860) {
-          document.getElementById('detailPane').scrollIntoView({ behavior: 'smooth' });
+        if (isMobileViewport()) {
+          setMobileView('detail', true);
         }
       }
     });
 
+    updateMobileFilterIndicator();
     setupDataModal();
     renderAll();
   }

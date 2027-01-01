@@ -26,81 +26,98 @@
       <div class="header-meta">
         <div class="origin-pill" title="すべての交通手段・総費用はこの住所から出発空港までの片道で自動計算されます">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-          <span>出発元：<strong>東京都中野区若宮1-25-10</strong>（空港までの総費用・時刻表を提示）</span>
+          <span>出発元：<strong>中野区若宮1-25-10</strong><span class="hide-mobile">（空港までの総費用・時刻表を提示）</span></span>
         </div>
         <button type="button" id="openDataModalBtn" class="btn btn-outline btn-sm">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-          価格データ追加 / JSON管理
+          <span>データ追加<span class="hide-mobile"> / JSON管理</span></span>
         </button>
       </div>
     </div>
   </header>
 
+  <!-- スマホ専用：路線一覧 ⇄ 詳細分析 切替バー -->
+  <nav class="mobile-view-tabs" id="mobileViewTabs" aria-label="表示切替">
+    <button type="button" class="mvt-btn active" data-view="detail" id="mobileTabDetail">
+      <span class="mvt-label" id="mobileSelectedLabel">選択中の路線</span>
+    </button>
+    <button type="button" class="mvt-btn" data-view="list" id="mobileTabList">
+      <span class="mvt-label">路線を選ぶ (<span id="mobileRouteCount">228</span>)</span>
+    </button>
+  </nav>
+
   <!-- 検索・絞り込みコントロールバー -->
   <section class="search-toolbar" aria-label="路線検索と絞り込み">
     <div class="toolbar-inner">
-      <div class="filter-group">
-        <label class="filter-label">出発空港</label>
-        <div class="segmented" id="airportFilter" role="group" aria-label="出発空港フィルタ">
-          <button type="button" class="seg-btn active" data-value="ALL">すべて</button>
-          <button type="button" class="seg-btn" data-value="HND">羽田 HND</button>
-          <button type="button" class="seg-btn" data-value="NRT">成田 NRT</button>
-        </div>
-      </div>
-
-      <div class="filter-group">
-        <label class="filter-label">区分</label>
-        <div class="segmented" id="categoryFilter" role="group" aria-label="国内・国際フィルタ">
-          <button type="button" class="seg-btn active" data-value="ALL">すべて</button>
-          <button type="button" class="seg-btn" data-value="domestic">国内線</button>
-          <button type="button" class="seg-btn" data-value="international">国際線</button>
-        </div>
-      </div>
-
-      <div class="filter-group">
-        <label for="regionSelect" class="filter-label">エリア</label>
-        <select id="regionSelect" class="select-input">
-          <option value="ALL">すべてのエリア</option>
-          <option value="国内">国内すべて</option>
-          <option value="海外・東アジア">海外・東アジア</option>
-          <option value="海外・東南アジア">海外・東南アジア</option>
-          <option value="海外・南アジア">海外・南アジア</option>
-          <option value="海外・ヨーロッパ">海外・ヨーロッパ</option>
-          <option value="海外・中央アジア">海外・中央アジア</option>
-          <option value="海外・北米">海外・北米</option>
-          <option value="海外・中南米">海外・中南米</option>
-          <option value="海外・ハワイ">海外・ハワイ</option>
-          <option value="海外・グアム/ビーチ">海外・グアム/ビーチ</option>
-          <option value="海外・オセアニア">海外・オセアニア</option>
-          <option value="海外・中東">海外・中東</option>
-          <option value="海外・アフリカ">海外・アフリカ</option>
-        </select>
-      </div>
-
       <div class="filter-group filter-search">
-        <label for="searchInput" class="filter-label">目的地・航空会社で検索</label>
+        <div class="search-label-row">
+          <label for="searchInput" class="filter-label">目的地・航空会社で検索</label>
+          <button type="button" id="toggleFiltersBtn" class="mobile-filter-toggle" aria-expanded="false" aria-controls="collapsibleFilters">
+            絞り込み・並び替え ▾
+          </button>
+        </div>
         <div class="search-input-wrap">
           <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input type="text" id="searchInput" placeholder="例：フランクフルト、ローマ、セブ島、ダナン、サンフランシスコ..." autocomplete="off">
+          <input type="text" id="searchInput" placeholder="例：フランクフルト、ローマ、セブ島、札幌、ZIPAIR..." autocomplete="off">
           <button type="button" id="clearSearchBtn" class="clear-btn" aria-label="検索をクリア" hidden>&times;</button>
         </div>
       </div>
 
-      <div class="filter-group">
-        <label for="sortSelect" class="filter-label">並び替え</label>
-        <select id="sortSelect" class="select-input">
-          <option value="minAsc">航空券 最安値が安い順</option>
-          <option value="medianAsc">相場値（中央値）が安い順</option>
-          <option value="accessAsc">空港までの総費用が安い順</option>
-          <option value="totalAsc">航空券＋空港アクセス合計順</option>
-          <option value="discountDesc">相場からの割引率が大きい順</option>
-        </select>
+      <div class="collapsible-filters" id="collapsibleFilters">
+        <div class="filter-group">
+          <label class="filter-label">出発空港</label>
+          <div class="segmented" id="airportFilter" role="group" aria-label="出発空港フィルタ">
+            <button type="button" class="seg-btn active" data-value="ALL">すべて</button>
+            <button type="button" class="seg-btn" data-value="HND">羽田 HND</button>
+            <button type="button" class="seg-btn" data-value="NRT">成田 NRT</button>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label">区分</label>
+          <div class="segmented" id="categoryFilter" role="group" aria-label="国内・国際フィルタ">
+            <button type="button" class="seg-btn active" data-value="ALL">すべて</button>
+            <button type="button" class="seg-btn" data-value="domestic">国内線</button>
+            <button type="button" class="seg-btn" data-value="international">国際線</button>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <label for="regionSelect" class="filter-label">エリア</label>
+          <select id="regionSelect" class="select-input">
+            <option value="ALL">すべてのエリア</option>
+            <option value="国内">国内すべて</option>
+            <option value="海外・東アジア">海外・東アジア</option>
+            <option value="海外・東南アジア">海外・東南アジア</option>
+            <option value="海外・南アジア">海外・南アジア</option>
+            <option value="海外・ヨーロッパ">海外・ヨーロッパ</option>
+            <option value="海外・中央アジア">海外・中央アジア</option>
+            <option value="海外・北米">海外・北米</option>
+            <option value="海外・中南米">海外・中南米</option>
+            <option value="海外・ハワイ">海外・ハワイ</option>
+            <option value="海外・グアム/ビーチ">海外・グアム/ビーチ</option>
+            <option value="海外・オセアニア">海外・オセアニア</option>
+            <option value="海外・中東">海外・中東</option>
+            <option value="海外・アフリカ">海外・アフリカ</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="sortSelect" class="filter-label">並び替え</label>
+          <select id="sortSelect" class="select-input">
+            <option value="minAsc">航空券 最安値が安い順</option>
+            <option value="medianAsc">相場値（中央値）が安い順</option>
+            <option value="accessAsc">空港までの総費用が安い順</option>
+            <option value="totalAsc">航空券＋空港アクセス合計順</option>
+            <option value="discountDesc">相場からの割引率が大きい順</option>
+          </select>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- メイン2カラムレイアウト -->
-  <main class="main-layout">
+  <!-- メイン2カラムレイアウト（スマホではdata-mobile-viewで切替） -->
+  <main class="main-layout" id="mainLayout" data-mobile-view="detail">
     <!-- 左カラム：路線一覧 -->
     <aside class="route-sidebar" aria-label="検索結果の路線一覧">
       <div class="sidebar-header">
